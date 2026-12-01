@@ -13,7 +13,7 @@ interface CameraScannerModalProps {
 
 function playScanBeep() {
   try {
-    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
@@ -85,7 +85,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
 
     try {
       // Prompt native Android CAMERA permission if inside APK
-      const androidPrint = (window as any).AndroidPrint;
+      const androidPrint = (window as unknown as { AndroidPrint?: { requestCameraPermission?: () => boolean } }).AndroidPrint;
       if (androidPrint && typeof androidPrint.requestCameraPermission === 'function') {
         const granted = androidPrint.requestCameraPermission();
         if (!granted) {
@@ -151,11 +151,11 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       // Check flashlight / torch capability on active video track
       const stream = videoRef.current?.srcObject as MediaStream | null;
       const track = stream?.getVideoTracks()?.[0];
-      const capabilities = track?.getCapabilities?.() as any;
+      const capabilities = track?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
       if (capabilities?.torch) {
         setTorchSupported(true);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.warn('Camera scanner failed:', err);
       setErrorMsg(
         'Camera permission denied or camera busy. Allow camera access and tap Retry, or enter barcode below.'
@@ -169,7 +169,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       const track = stream?.getVideoTracks()?.[0];
       if (!track) return;
       const next = !torchOn;
-      await track.applyConstraints({ advanced: [{ torch: next } as any] });
+      await track.applyConstraints({ advanced: [{ torch: next } as MediaTrackConstraintSet & { torch: boolean }] });
       setTorchOn(next);
     } catch {
       toast.error('Flashlight not supported on this camera');

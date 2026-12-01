@@ -439,7 +439,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
                     onChange={(e) =>
                       setFormSettings({
                         ...formSettings,
-                        receiptPaperSize: e.target.value as any,
+                        receiptPaperSize: e.target.value as typeof formSettings.receiptPaperSize,
                       })
                     }
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-semibold"
@@ -656,7 +656,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
                     />
                     <select
                       value={newUserRole}
-                      onChange={(e) => setNewUserRole(e.target.value as any)}
+                      onChange={(e) => setNewUserRole(e.target.value as typeof newUserRole)}
                       className="px-3 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold"
                     >
                       <option value="CASHIER">Cashier</option>

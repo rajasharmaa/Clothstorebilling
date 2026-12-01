@@ -252,7 +252,7 @@ export const CustomerManager: React.FC<CustomerManagerProps> = ({ currentUser, s
                   onChange={(e) =>
                     setEditingCustomer({
                       ...editingCustomer,
-                      customerType: e.target.value as any,
+                      customerType: e.target.value as typeof editingCustomer.customerType,
                     })
                   }
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"

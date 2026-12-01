@@ -24,6 +24,7 @@ import {
   SlidersHorizontal,
   ChevronDown,
   Download,
+  Upload,
   Camera,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -316,6 +317,77 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
     toast.success('Stock exported to CSV');
   };
 
+  // Bulk CSV Import (matches exported CSV format: Name,Category,SKU,Barcode,Size,Color,Cost,Selling,MRP,Stock)
+  const handleImportCSV = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const text = String(ev.target?.result || '').replace(/^\uFEFF/, '');
+      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      if (lines.length < 2) {
+        toast.error('CSV file is empty');
+        return;
+      }
+      const parseRow = (line: string) =>
+        line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((c) => c.replace(/^"|"$/g, '').replace(/""/g, '"').trim());
+
+      const grouped = new Map<string, Product>();
+      let addedVariants = 0;
+
+      for (let i = 1; i < lines.length; i++) {
+        const cols = parseRow(lines[i]);
+        const name = cols[0];
+        if (!name) continue;
+        const cat = (CLOTHING_CATEGORIES.includes(cols[1] as ClothingCategory) ? cols[1] : 'Other') as ClothingCategory;
+        const sku = cols[2] || `${cat.slice(0, 3).toUpperCase()}-${i}`;
+        const barcode = cols[3] || '';
+        const size = cols[4] || 'Free';
+        const color = cols[5] || 'Mix';
+        const cost = Math.max(0, parseFloat(cols[6]) || 0);
+        const price = Math.max(0, parseFloat(cols[7]) || 0);
+        const mrp = Math.max(price, parseFloat(cols[8]) || price);
+        const stock = Math.max(0, parseInt(cols[9], 10) || 0);
+
+        const key = `${name.toLowerCase()}::${cat}`;
+        let prod = grouped.get(key);
+        if (!prod) {
+          prod = {
+            id: `prod_${Date.now()}_${i}`,
+            name,
+            code: `${cat.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-3)}${i}`,
+            category: cat,
+            brand: shopSettings.shopName || 'Tara',
+            variants: [],
+            active: true,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          grouped.set(key, prod);
+        }
+        prod.variants.push({
+          id: `var_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 5)}`,
+          sku,
+          barcode,
+          size,
+          color,
+          purchasePrice: cost,
+          sellingPrice: price,
+          mrp,
+          stock,
+          minStockAlert: shopSettings.lowStockThresholdDefault || 3,
+        });
+        addedVariants++;
+      }
+
+      grouped.forEach((p) => StorageService.saveProduct(p));
+      reload();
+      toast.success(`Imported ${grouped.size} products (${addedVariants} items)!`);
+    };
+    reader.readAsText(file);
+  };
+
   return (
     <div className="flex-1 flex flex-col bg-slate-50 min-h-0 select-none">
       {/* ================= TOP SEARCH & FILTER BAR ================= */}
@@ -357,6 +429,16 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
           >
             <Download className="w-4 h-4 text-slate-700" />
           </button>
+
+          {currentUser.role !== 'CASHIER' && (
+            <label
+              className="p-2 bg-emerald-50 hover:bg-emerald-100 active:scale-95 border border-emerald-300 text-emerald-700 rounded-xl flex items-center justify-center shrink-0 h-10 w-10 cursor-pointer"
+              title="Import Stock CSV (Bulk Upload)"
+            >
+              <Upload className="w-4 h-4" />
+              <input type="file" accept=".csv" onChange={handleImportCSV} className="hidden" />
+            </label>
+          )}
         </div>
 
         {/* Category horizontal scroll chips */}
@@ -780,7 +862,7 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
                 </label>
                 <select
                   value={newProductCategory}
-                  onChange={(e) => setNewProductCategory(e.target.value as any)}
+                  onChange={(e) => setNewProductCategory(e.target.value as ClothingCategory)}
                   className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl font-medium"
                 >
                   {CLOTHING_CATEGORIES.map((c) => (
@@ -793,23 +875,45 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
 
               {/* Variants Section */}
               <div className="space-y-2 pt-2 border-t border-slate-200">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between flex-wrap gap-1.5">
                   <span className="font-extrabold text-slate-800 text-xs uppercase">
                     Sizes, Colours & Stock
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNewProductVariants([
-                        ...newProductVariants,
-                        { size: '34', color: 'Blue', purchasePrice: 500, sellingPrice: 999, stock: 5, barcode: '' },
-                      ]);
-                    }}
-                    className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center space-x-1"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>+ Aur Size Jodein</span>
-                  </button>
+                  <div className="flex items-center space-x-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const base = newProductVariants[0] || { color: 'Mix', purchasePrice: 400, sellingPrice: 799, stock: 5, barcode: '' };
+                        setNewProductVariants(['S', 'M', 'L', 'XL', 'XXL'].map((s) => ({ ...base, size: s })));
+                      }}
+                      className="text-[11px] font-bold px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
+                    >
+                      S-XXL Pack
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const base = newProductVariants[0] || { color: 'Blue', purchasePrice: 500, sellingPrice: 999, stock: 5, barcode: '' };
+                        setNewProductVariants(['28', '30', '32', '34', '36'].map((s) => ({ ...base, size: s })));
+                      }}
+                      className="text-[11px] font-bold px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
+                    >
+                      28-36 Pack
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewProductVariants([
+                          ...newProductVariants,
+                          { size: '34', color: 'Blue', purchasePrice: 500, sellingPrice: 999, stock: 5, barcode: '' },
+                        ]);
+                      }}
+                      className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center space-x-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>+ Size</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-2">

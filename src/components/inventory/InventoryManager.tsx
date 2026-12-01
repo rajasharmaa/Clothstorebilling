@@ -512,7 +512,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
                 </label>
                 <select
                   value={adjustType}
-                  onChange={(e) => setAdjustType(e.target.value as any)}
+                  onChange={(e) => setAdjustType(e.target.value as typeof adjustType)}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
                 >
                   <option value="DAMAGE">Damaged / Discarded Item (- Stock)</option>

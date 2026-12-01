@@ -1222,8 +1222,8 @@ export const StorageService = {
       if (parsed.expenses) setLocal(KEYS.EXPENSES, parsed.expenses);
       if (parsed.users) setLocal(KEYS.USERS, parsed.users);
       return { success: true };
-    } catch (e: any) {
-      return { success: false, error: e.message || 'Failed to parse JSON file' };
+    } catch (e: unknown) {
+      return { success: false, error: e instanceof Error ? e.message : 'Failed to parse JSON file' };
     }
   },
 

@@ -565,8 +565,16 @@ export async function triggerPrint(
   paperWidth: '58mm' | '80mm' | 'A4' = '80mm',
   mode: 'auto' | 'rawbt' | 'standard' = 'auto'
 ): Promise<{ success: boolean; message?: string }> {
-  const isElectron = typeof window !== 'undefined' && !!(window as any).electronAPI;
-  const androidPrint = typeof window !== 'undefined' ? (window as any).AndroidPrint : undefined;
+  type WinWithNative = Window & {
+    electronAPI?: { silentPrint: (h: string, p: string, w: string) => Promise<{ success?: boolean }> };
+    AndroidPrint?: {
+      printHTML?: (h: string, name: string) => void;
+      printRawBT?: (b64: string) => boolean;
+    };
+  };
+  const win = typeof window !== 'undefined' ? (window as unknown as WinWithNative) : undefined;
+  const isElectron = !!win?.electronAPI;
+  const androidPrint = win?.AndroidPrint;
 
   const html =
     paperWidth === 'A4'
@@ -604,7 +612,7 @@ export async function triggerPrint(
   if (isElectron) {
     try {
       // Pass html string as first argument to avoid [object Object] coercion in Electron IPC
-      const res = await (window as any).electronAPI.silentPrint(html, '', paperWidth);
+      const res = await win?.electronAPI?.silentPrint(html, '', paperWidth);
       if (res && res.success) return { success: true, message: 'Print sent to desktop printer!' };
     } catch (e) {
       console.warn('Electron silent print failed, falling back', e);

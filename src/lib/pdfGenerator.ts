@@ -249,9 +249,23 @@ export async function sharePDFOnWhatsApp(
   const targetMobile = (recipientMobile || sale.customerMobile || '').replace(/\D/g, '');
   const doc = generateReceiptPDF(sale, settings);
   const filename = `Tara_Collection_Bill_${sale.billNumber}.pdf`;
+  const shareText = `Greetings from ${settings.shopName}! Here is your bill #${sale.billNumber} (Total: Rs. ${sale.finalPayable.toFixed(2)}). Thank you for shopping with us!`;
+
+  // 1. Native Android APK Share via FileProvider (sends actual PDF file to WhatsApp!)
+  const androidPrint = (window as unknown as {
+    AndroidPrint?: { sharePDF?: (b64: string, name: string, msg: string) => boolean };
+  }).AndroidPrint;
+  if (androidPrint && typeof androidPrint.sharePDF === 'function') {
+    const dataUri = doc.output('datauristring');
+    const base64Pdf = dataUri.split(',')[1] || '';
+    if (base64Pdf && androidPrint.sharePDF(base64Pdf, filename, shareText)) {
+      return { success: true, method: 'web_share' };
+    }
+  }
+
   const pdfBlob = doc.output('blob');
 
-  // Try Native Web Share API with File Attachment (Standard on Android & iOS mobile)
+  // 2. Try Native Web Share API with File Attachment (Mobile browsers)
   if (typeof navigator !== 'undefined' && navigator.share && navigator.canShare) {
     const file = new File([pdfBlob], filename, { type: 'application/pdf' });
     if (navigator.canShare({ files: [file] })) {
@@ -259,7 +273,7 @@ export async function sharePDFOnWhatsApp(
         await navigator.share({
           files: [file],
           title: `${settings.shopName} Bill #${sale.billNumber}`,
-          text: `Greetings from ${settings.shopName}! Here is your bill #${sale.billNumber} (Total: Rs. ${sale.finalPayable.toFixed(2)}). Thank you for shopping with us!`,
+          text: shareText,
         });
         return { success: true, method: 'web_share' };
       } catch (err) {

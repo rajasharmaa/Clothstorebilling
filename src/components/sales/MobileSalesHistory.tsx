@@ -79,7 +79,7 @@ export const MobileSalesHistory: React.FC<MobileSalesHistoryProps> = ({
 
   const totalFilteredSalesAmount = filteredSales
     .filter((s) => s.status !== 'CANCELLED')
-    .reduce((acc, curr) => acc + (curr.finalPayable ?? (curr as any).total ?? 0), 0);
+    .reduce((acc, curr) => acc + (curr.finalPayable ?? 0), 0);
 
   const handleExportCSV = () => {
     const headers = [
@@ -204,7 +204,7 @@ export const MobileSalesHistory: React.FC<MobileSalesHistoryProps> = ({
             ].map((f) => (
               <button
                 key={f.id}
-                onClick={() => setDateFilter(f.id as any)}
+                onClick={() => setDateFilter(f.id as typeof dateFilter)}
                 className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all shrink-0 ${
                   dateFilter === f.id
                     ? 'bg-blue-600 text-white shadow-sm'

@@ -13,6 +13,7 @@ import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintJob;
 import android.print.PrintManager;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -20,8 +21,12 @@ import android.widget.Toast;
 
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 
 import com.getcapacitor.BridgeActivity;
+
+import java.io.File;
+import java.io.FileOutputStream;
 
 public class MainActivity extends BridgeActivity {
 
@@ -156,6 +161,52 @@ public class MainActivity extends BridgeActivity {
                     });
                     return false;
                 }
+            } catch (Exception e) {
+                e.printStackTrace();
+                return false;
+            }
+        }
+
+        /**
+         * Share generated PDF directly to WhatsApp (or Android Share Sheet) via FileProvider
+         */
+        @JavascriptInterface
+        public boolean sharePDF(final String base64Pdf, final String filename, final String message) {
+            try {
+                byte[] pdfBytes = Base64.decode(base64Pdf, Base64.DEFAULT);
+                String safeName = (filename != null && !filename.trim().isEmpty()) ? filename.trim() : "Bill.pdf";
+                File pdfFile = new File(activity.getCacheDir(), safeName);
+                try (FileOutputStream fos = new FileOutputStream(pdfFile)) {
+                    fos.write(pdfBytes);
+                    fos.flush();
+                }
+
+                Uri pdfUri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".fileprovider", pdfFile);
+                Intent intent = new Intent(Intent.ACTION_SEND);
+                intent.setType("application/pdf");
+                intent.putExtra(Intent.EXTRA_STREAM, pdfUri);
+                if (message != null && !message.isEmpty()) {
+                    intent.putExtra(Intent.EXTRA_TEXT, message);
+                }
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+                PackageManager pm = activity.getPackageManager();
+                Intent waIntent = new Intent(intent);
+                waIntent.setPackage("com.whatsapp");
+                if (waIntent.resolveActivity(pm) != null) {
+                    activity.startActivity(waIntent);
+                    return true;
+                }
+
+                Intent w4bIntent = new Intent(intent);
+                w4bIntent.setPackage("com.whatsapp.w4b");
+                if (w4bIntent.resolveActivity(pm) != null) {
+                    activity.startActivity(w4bIntent);
+                    return true;
+                }
+
+                activity.startActivity(Intent.createChooser(intent, "Share Bill PDF"));
+                return true;
             } catch (Exception e) {
                 e.printStackTrace();
                 return false;

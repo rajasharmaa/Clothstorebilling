@@ -108,6 +108,12 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
   const [finalizedSale, setFinalizedSale] = useState<Sale | null>(null);
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [quickScanItem, setQuickScanItem] = useState<{
+    barcode: string;
+    name: string;
+    category: ClothingCategory;
+    price: string;
+  } | null>(null);
   const [heldBills, setHeldBills] = useState<HeldBill[]>(() => getHeldBills());
   const [isHeldListOpen, setIsHeldListOpen] = useState(false);
 
@@ -224,8 +230,67 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
         return;
       }
     }
-    setSearchQuery(code);
-    toast.info(`Search for: ${code}`);
+    setIsScannerOpen(false);
+    setQuickScanItem({ barcode: code.trim(), name: '', category: 'Jeans', price: '' });
+  };
+
+  const handleSaveQuickScanItem = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickScanItem || !quickScanItem.name.trim()) return;
+    const price = Math.max(0, parseFloat(quickScanItem.price) || 0);
+    const now = new Date().toISOString();
+    const catPrefix = quickScanItem.category.slice(0, 3).toUpperCase();
+    const variantId = `var_${Date.now()}`;
+    const newProduct: Product = {
+      id: `prod_${Date.now()}`,
+      name: quickScanItem.name.trim(),
+      code: `${catPrefix}-${Date.now().toString().slice(-4)}`,
+      category: quickScanItem.category,
+      brand: shopSettings.shopName || 'Tara',
+      variants: [
+        {
+          id: variantId,
+          sku: `${catPrefix}-${Date.now().toString().slice(-4)}`,
+          barcode: quickScanItem.barcode,
+          size: 'Free',
+          color: 'Mix',
+          purchasePrice: Math.round(price * 0.6),
+          sellingPrice: price,
+          mrp: price,
+          stock: 10,
+          minStockAlert: 2,
+        },
+      ],
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    StorageService.saveProduct(newProduct);
+    reloadData();
+    setCart((prev) => [
+      {
+        variantId,
+        productId: newProduct.id,
+        productName: newProduct.name,
+        category: newProduct.category,
+        size: 'Free',
+        color: 'Mix',
+        sku: newProduct.variants[0].sku,
+        barcode: quickScanItem.barcode,
+        mrp: price,
+        rate: price,
+        purchasePrice: newProduct.variants[0].purchasePrice,
+        quantity: 1,
+        discountType: 'PERCENT',
+        discountPercent: 0,
+        discountAmount: 0,
+        finalPrice: price,
+        availableStock: 10,
+      },
+      ...prev,
+    ]);
+    toast.success(`Saved & Added: ${newProduct.name}`);
+    setQuickScanItem(null);
   };
 
   // Max allowed discount based on user role
@@ -1584,6 +1649,72 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
         onClose={() => setIsScannerOpen(false)}
         onScan={handleScannedBarcode}
       />
+
+      {/* Quick Save Unknown Scanned Barcode (Scan-as-You-Sell) */}
+      {quickScanItem && (
+        <div className="fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveQuickScanItem}
+            className="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-black text-sm text-slate-900">
+                {language === 'hi' ? 'नया बारकोड मिला — सेव व बिल करें' : 'New Barcode — Save & Bill'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setQuickScanItem(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="text-[11px] font-mono bg-slate-100 px-2.5 py-1.5 rounded-lg text-slate-600">
+              Barcode: {quickScanItem.barcode}
+            </div>
+            <input
+              type="text"
+              required
+              autoFocus
+              placeholder={language === 'hi' ? 'कपड़े का नाम (जैसे: Cotton Shirt)' : 'Product Name (e.g. Cotton Shirt)'}
+              value={quickScanItem.name}
+              onChange={(e) => setQuickScanItem({ ...quickScanItem, name: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl font-medium"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={quickScanItem.category}
+                onChange={(e) =>
+                  setQuickScanItem({ ...quickScanItem, category: e.target.value as ClothingCategory })
+                }
+                className="px-3 py-2 text-sm border border-slate-300 rounded-xl font-medium bg-white"
+              >
+                {CLOTHING_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                required
+                min="0"
+                step="any"
+                placeholder="Rate (₹)"
+                value={quickScanItem.price}
+                onChange={(e) => setQuickScanItem({ ...quickScanItem, price: e.target.value })}
+                className="px-3 py-2 text-sm border border-blue-300 rounded-xl font-black font-mono text-blue-700"
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-black text-sm rounded-xl"
+            >
+              {language === 'hi' ? 'स्टॉक में सेव करें और बिल में जोड़ें' : 'Save to Stock & Add to Bill'}
+            </button>
+          </form>
+        </div>
+      )}
 
       {/* Held Bills Picker Modal */}
       {isHeldListOpen && (

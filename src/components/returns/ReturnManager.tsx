@@ -341,7 +341,7 @@ export const ReturnManager: React.FC<ReturnManagerProps> = ({ currentUser, shopS
                                     value={item.condition}
                                     onChange={(e) => {
                                       const updated = [...returnItems];
-                                      updated[idx].condition = e.target.value as any;
+                                      updated[idx].condition = e.target.value as (typeof returnItems)[number]['condition'];
                                       setReturnItems(updated);
                                     }}
                                     className="px-2 py-1 border border-slate-300 rounded font-semibold text-xs"
