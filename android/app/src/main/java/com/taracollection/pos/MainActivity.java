@@ -42,6 +42,7 @@ public class MainActivity extends BridgeActivity {
     private void setupAndroidPrint() {
         try {
             if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
                 getBridge().getWebView().addJavascriptInterface(new AndroidPrintInterface(this), "AndroidPrint");
             }
         } catch (Exception e) {

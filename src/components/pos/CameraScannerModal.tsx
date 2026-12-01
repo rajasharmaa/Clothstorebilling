@@ -42,11 +42,11 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
   const videoRef = useRef<HTMLVideoElement>(null);
   const controlsRef = useRef<IScannerControls | null>(null);
   const lastScanRef = useRef<{ code: string; time: number }>({ code: '', time: 0 });
-  const continuousRef = useRef<boolean>(false);
+  const continuousRef = useRef<boolean>(allowContinuous);
 
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [manualCode, setManualCode] = useState<string>('');
-  const [continuous, setContinuous] = useState<boolean>(false);
+  const [continuous, setContinuous] = useState<boolean>(allowContinuous);
   const [torchSupported, setTorchSupported] = useState<boolean>(false);
   const [torchOn, setTorchOn] = useState<boolean>(false);
   const [lastScanned, setLastScanned] = useState<string>('');
@@ -146,6 +146,7 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
       );
 
       controlsRef.current = controls;
+      videoRef.current?.play().catch(() => {});
 
       // Check flashlight / torch capability on active video track
       const stream = videoRef.current?.srcObject as MediaStream | null;
@@ -237,7 +238,14 @@ export const CameraScannerModal: React.FC<CameraScannerModalProps> = ({
 
         {/* Video Camera Viewport */}
         <div className="relative aspect-square bg-black flex items-center justify-center overflow-hidden">
-          <video ref={videoRef} className="w-full h-full object-cover" autoPlay playsInline muted />
+          <video
+            ref={videoRef}
+            className="w-full h-full object-cover"
+            poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+            autoPlay
+            playsInline
+            muted
+          />
 
           {/* Scanner Overlay Laser Line */}
           <div className="absolute inset-x-8 top-1/2 -translate-y-1/2 h-0.5 bg-red-500 shadow-[0_0_8px_#ef4444] animate-pulse" />
