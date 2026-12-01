@@ -24,10 +24,12 @@ import {
   SlidersHorizontal,
   ChevronDown,
   Download,
+  Camera,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useLanguage } from '../../lib/i18n';
 import { exportToCSV } from '../../lib/csvExport';
+import { CameraScannerModal } from '../pos/CameraScannerModal';
 
 interface MobileStockManagerProps {
   currentUser: User;
@@ -49,14 +51,20 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
     product: Product;
     variant: ProductVariant;
   } | null>(null);
-  const [adjustAction, setAdjustAction] = useState<'ADD' | 'REMOVE' | 'SET'>('ADD');
-  const [adjustQty, setAdjustQty] = useState<number>(5);
+  const [adjustAction, setAdjustAction] = useState<'ADD' | 'REMOVE' | 'SET'>('SET');
+  const [adjustQty, setAdjustQty] = useState<number>(0);
   const [adjustReason, setAdjustReason] = useState<string>('New Stock');
+  const [editSellingPrice, setEditSellingPrice] = useState<number>(0);
+  const [editBarcode, setEditBarcode] = useState<string>('');
+  const [applyPriceToAllSizes, setApplyPriceToAllSizes] = useState<boolean>(false);
 
   // Add Product Mobile Sheet State
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
   const [newProductName, setNewProductName] = useState('');
   const [newProductCategory, setNewProductCategory] = useState<ClothingCategory>('Jeans');
+  const [scannerTarget, setScannerTarget] = useState<
+    null | { type: 'search' } | { type: 'variant'; index: number } | { type: 'editVariant' }
+  >(null);
   const [newProductVariants, setNewProductVariants] = useState<
     Array<{
       size: string;
@@ -64,10 +72,11 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
       purchasePrice: number;
       sellingPrice: number;
       stock: number;
+      barcode?: string;
     }>
   >([
-    { size: '30', color: 'Blue', purchasePrice: 500, sellingPrice: 999, stock: 10 },
-    { size: '32', color: 'Blue', purchasePrice: 500, sellingPrice: 999, stock: 10 },
+    { size: '30', color: 'Blue', purchasePrice: 500, sellingPrice: 999, stock: 10, barcode: '' },
+    { size: '32', color: 'Blue', purchasePrice: 500, sellingPrice: 999, stock: 10, barcode: '' },
   ]);
 
   const reload = () => setProducts(StorageService.getProducts());
@@ -109,14 +118,35 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
     return matchName || matchCat || matchVariant;
   });
 
-  // Handle stock adjustment submit
+  // Handle stock + permanent price/barcode update submit
   const handleSaveAdjustment = (e: React.FormEvent) => {
     e.preventDefault();
     if (!adjustmentTarget) return;
 
     if (currentUser.role === 'CASHIER') {
-      toast.error('Cashiers cannot adjust inventory stock directly');
+      toast.error('Cashiers cannot modify product price or stock');
       return;
+    }
+
+    let priceOrBarcodeUpdated = false;
+    if (
+      applyPriceToAllSizes ||
+      editSellingPrice !== adjustmentTarget.variant.sellingPrice ||
+      editBarcode.trim() !== (adjustmentTarget.variant.barcode || '')
+    ) {
+      const nextPrice = Math.max(0, editSellingPrice);
+      const updatedProduct: Product = {
+        ...adjustmentTarget.product,
+        updatedAt: new Date().toISOString(),
+        variants: adjustmentTarget.product.variants.map((v) => {
+          if (v.id === adjustmentTarget.variant.id) {
+            return { ...v, sellingPrice: nextPrice, barcode: editBarcode.trim() };
+          }
+          return applyPriceToAllSizes ? { ...v, sellingPrice: nextPrice } : v;
+        }),
+      };
+      StorageService.saveProduct(updatedProduct);
+      priceOrBarcodeUpdated = true;
     }
 
     let adjType: 'ADJUSTMENT_ADD' | 'ADJUSTMENT_SUB' | 'DAMAGE' = 'ADJUSTMENT_ADD';
@@ -138,26 +168,35 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
         adjType = 'ADJUSTMENT_SUB';
         qtyToApply = Math.abs(diff);
       } else {
-        toast.info('No change in quantity');
-        setAdjustmentTarget(null);
+        qtyToApply = 0;
+      }
+    }
+
+    if (qtyToApply > 0) {
+      const res = StorageService.adjustStock({
+        variantId: adjustmentTarget.variant.id,
+        type: adjType,
+        quantity: qtyToApply,
+        reason: `${adjustReason} (${adjustAction}: ${qtyToApply} pcs)`,
+      });
+      if (!res.success) {
+        toast.error(res.error || 'Failed to adjust stock');
         return;
       }
     }
 
-    const res = StorageService.adjustStock({
-      variantId: adjustmentTarget.variant.id,
-      type: adjType,
-      quantity: qtyToApply,
-      reason: `${adjustReason} (${adjustAction}: ${qtyToApply} pcs)`,
-    });
-
-    if (res.success) {
-      toast.success('Stock update ho gaya!');
-      setAdjustmentTarget(null);
-      reload();
+    if (priceOrBarcodeUpdated || qtyToApply > 0) {
+      toast.success(
+        language === 'hi'
+          ? 'रेट और स्टॉक सेव हो गया! अब हर बिल में यही रेट आएगा।'
+          : 'Price & stock saved! Future bills will use this price automatically.'
+      );
     } else {
-      toast.error(res.error || 'Failed to adjust stock');
+      toast.info('No changes made');
     }
+
+    setAdjustmentTarget(null);
+    reload();
   };
 
   // Add Product form submit
@@ -185,8 +224,8 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
       variants: newProductVariants.map((v, i) => ({
         id: `var_${Date.now()}_${i}`,
         productId: prodId,
-        sku: '',
-        barcode: '',
+        sku: `TC-${newProductCategory.slice(0, 3).toUpperCase()}-${v.size.trim()}`,
+        barcode: v.barcode?.trim() || '',
         size: v.size.trim(),
         color: v.color.trim(),
         purchasePrice: v.purchasePrice,
@@ -202,10 +241,48 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
     setIsAddProductOpen(false);
     setNewProductName('');
     setNewProductVariants([
-      { size: '30', color: 'Blue', purchasePrice: 500, sellingPrice: 999, stock: 10 },
-      { size: '32', color: 'Blue', purchasePrice: 500, sellingPrice: 999, stock: 10 },
+      { size: '30', color: 'Blue', purchasePrice: 500, sellingPrice: 999, stock: 10, barcode: '' },
+      { size: '32', color: 'Blue', purchasePrice: 500, sellingPrice: 999, stock: 10, barcode: '' },
     ]);
     reload();
+  };
+
+  const handleStockBarcodeScan = (code: string) => {
+    const trimmed = code.trim();
+    if (scannerTarget?.type === 'editVariant') {
+      setEditBarcode(trimmed);
+      toast.success(`Barcode set: ${trimmed}`);
+      return;
+    }
+    if (scannerTarget?.type === 'variant') {
+      const arr = [...newProductVariants];
+      if (arr[scannerTarget.index]) {
+        arr[scannerTarget.index].barcode = trimmed;
+        setNewProductVariants(arr);
+        toast.success(`Barcode set: ${trimmed}`);
+      }
+      return;
+    }
+
+    // Search mode: find matching variant and open stock adjust or filter
+    const q = trimmed.toLowerCase();
+    for (const p of products) {
+      const matched = p.variants.find(
+        (v) => v.barcode.toLowerCase() === q || v.sku.toLowerCase() === q
+      );
+      if (matched) {
+        setSearch(trimmed);
+        setAdjustmentTarget({ product: p, variant: matched });
+        setEditSellingPrice(matched.sellingPrice);
+        setEditBarcode(matched.barcode || '');
+        setAdjustAction('SET');
+        setAdjustQty(matched.stock);
+        toast.success(`Found: ${p.name} (${matched.size})`);
+        return;
+      }
+    }
+    setSearch(trimmed);
+    toast.info(`Filtered by: ${trimmed}`);
   };
 
   const handleExportCSV = () => {
@@ -254,6 +331,14 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
               className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:bg-white focus:outline-none font-medium"
             />
           </div>
+
+          <button
+            onClick={() => setScannerTarget({ type: 'search' })}
+            className="p-2 bg-slate-100 hover:bg-slate-200 active:scale-95 border border-slate-300 text-slate-700 rounded-xl flex items-center justify-center shrink-0 h-10 w-10"
+            title="Scan Barcode to Find/Adjust Stock"
+          >
+            <Camera className="w-4 h-4 text-blue-600" />
+          </button>
 
           {currentUser.role !== 'CASHIER' && (
             <button
@@ -362,7 +447,7 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
                     </span>
                     <h3 className="font-extrabold text-sm text-slate-900 mt-0.5">{p.name}</h3>
                   </div>
-                  <div className="text-right">
+                  <div className="flex items-center space-x-2">
                     <span
                       className={`text-xs font-mono font-bold px-2 py-0.5 rounded-full ${
                         totalStock <= 0
@@ -374,13 +459,35 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
                     >
                       {totalStock} pcs total
                     </span>
+                    {currentUser.role !== 'CASHIER' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (confirm(`"${p.name}" ko delete karein?`)) {
+                            const res = StorageService.deleteProduct(p.id);
+                            if (res.success) {
+                              toast.success('Product deleted');
+                              reload();
+                            } else {
+                              toast.error(res.error || 'Cannot delete product');
+                            }
+                          }
+                        }}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                        title="Delete Product"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
 
                 {/* Variants Matrix Chips */}
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-bold text-slate-500">
-                    Sizes & Colours (Stock badalne ke liye tap karein):
+                    {language === 'hi'
+                      ? 'Rate (₹) ya Stock badalne ke liye size par tap karein:'
+                      : 'Tap any size to set Price (₹) & Stock:'}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     {p.variants.map((v) => {
@@ -392,9 +499,12 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
                           key={v.id}
                           onClick={() => {
                             setAdjustmentTarget({ product: p, variant: v });
-                            setAdjustAction('ADD');
-                            setAdjustQty(5);
-                            setAdjustReason('New Stock Inward');
+                            setEditSellingPrice(v.sellingPrice);
+                            setEditBarcode(v.barcode || '');
+                            setApplyPriceToAllSizes(false);
+                            setAdjustAction('SET');
+                            setAdjustQty(v.stock);
+                            setAdjustReason('Physical Count Correction');
                           }}
                           className={`p-2.5 rounded-xl border text-left flex items-center justify-between transition-all active:scale-95 ${
                             isOut
@@ -460,6 +570,67 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
             </div>
 
             <form onSubmit={handleSaveAdjustment} className="p-4 space-y-4 text-xs overflow-y-auto">
+              {/* Permanent Selling Price & Barcode */}
+              <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-2xl space-y-3">
+                <div>
+                  <label className="block font-bold text-blue-900 uppercase mb-1">
+                    {language === 'hi' ? 'बिक्री रेट (₹) — स्थायी प्राइस' : 'Selling Price (₹) — Saved Permanently'}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    required
+                    value={editSellingPrice || ''}
+                    onChange={(e) => setEditSellingPrice(parseFloat(e.target.value) || 0)}
+                    className="w-full px-3 py-2 text-lg font-black font-mono border border-blue-300 rounded-xl bg-white text-blue-700"
+                  />
+                  <p className="text-[11px] text-blue-700 mt-1 font-medium">
+                    {language === 'hi'
+                      ? 'एक बार सेव करने के बाद हर बिल में यही रेट अपने आप आएगा।'
+                      : 'Once saved, every future bill uses this price automatically.'}
+                  </p>
+                  {adjustmentTarget.product.variants.length > 1 && (
+                    <label className="flex items-center space-x-2 mt-2 text-xs font-bold text-blue-900 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={applyPriceToAllSizes}
+                        onChange={(e) => setApplyPriceToAllSizes(e.target.checked)}
+                        className="w-4 h-4 rounded border-blue-300 text-blue-600"
+                      />
+                      <span>
+                        {language === 'hi'
+                          ? 'यही रेट सभी साइज़ पर लागू करें'
+                          : 'Apply this price to all sizes'}
+                      </span>
+                    </label>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 uppercase mb-1">
+                    Barcode (Optional)
+                  </label>
+                  <div className="flex space-x-2">
+                    <input
+                      type="text"
+                      value={editBarcode}
+                      onChange={(e) => setEditBarcode(e.target.value)}
+                      placeholder="Tag barcode scan ya type karein"
+                      className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-xl bg-white font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setScannerTarget({ type: 'editVariant' })}
+                      className="px-3 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold flex items-center space-x-1 shrink-0"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>Scan</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <div className="p-3 bg-slate-100 rounded-2xl flex items-center justify-between">
                 <span className="font-bold text-slate-700">Abhi Current Stock:</span>
                 <span className="text-xl font-black font-mono text-blue-700">
@@ -631,7 +802,7 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
                     onClick={() => {
                       setNewProductVariants([
                         ...newProductVariants,
-                        { size: '34', color: 'Blue', purchasePrice: 500, sellingPrice: 999, stock: 5 },
+                        { size: '34', color: 'Blue', purchasePrice: 500, sellingPrice: 999, stock: 5, barcode: '' },
                       ]);
                     }}
                     className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center space-x-1"
@@ -712,6 +883,27 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
                           </button>
                         )}
                       </div>
+                      <div className="col-span-5 flex items-center space-x-1.5 pt-1 border-t border-slate-200/70">
+                        <input
+                          type="text"
+                          value={v.barcode || ''}
+                          onChange={(e) => {
+                            const arr = [...newProductVariants];
+                            arr[idx].barcode = e.target.value;
+                            setNewProductVariants(arr);
+                          }}
+                          placeholder="Barcode (Optional - Scan ya type karein)"
+                          className="flex-1 px-2 py-1 text-[11px] border rounded bg-white font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setScannerTarget({ type: 'variant', index: idx })}
+                          className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded text-[11px] font-bold flex items-center space-x-1 shrink-0"
+                        >
+                          <Camera className="w-3.5 h-3.5" />
+                          <span>Scan</span>
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -729,6 +921,14 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
           </div>
         </div>
       )}
+
+      <CameraScannerModal
+        isOpen={scannerTarget !== null}
+        onClose={() => setScannerTarget(null)}
+        onScan={handleStockBarcodeScan}
+        allowContinuous={false}
+        title={scannerTarget?.type === 'variant' ? 'Scan Product Tag Barcode' : 'Scan Barcode to Check Stock'}
+      />
     </div>
   );
 };

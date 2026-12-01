@@ -32,7 +32,7 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   enableAutoPrint: false,
   cashierMaxDiscount: 15,
   managerMaxDiscount: 35,
-  defaultItemDiscountPerPiece: 50,
+  defaultItemDiscountPerPiece: 0,
   lowStockThresholdDefault: 3,
   allowNegativeStock: false,
   upiId: '7000627153@upi',
@@ -583,7 +583,7 @@ export const StorageService = {
   getSettings(): ShopSettings {
     const s = getLocal<ShopSettings>(KEYS.SETTINGS, DEFAULT_SHOP_SETTINGS);
     if (s.defaultItemDiscountPerPiece === undefined) {
-      s.defaultItemDiscountPerPiece = 50;
+      s.defaultItemDiscountPerPiece = 0;
     }
     if (!s.upiId) {
       s.upiId = '7000627153@upi';
@@ -1230,5 +1230,19 @@ export const StorageService = {
   resetToDemo(): void {
     localStorage.clear();
     this.init();
+  },
+
+  clearDemoData(): void {
+    [
+      KEYS.PRODUCTS,
+      KEYS.SALES,
+      KEYS.PURCHASES,
+      KEYS.SUPPLIERS,
+      KEYS.CUSTOMERS,
+      KEYS.STOCK_LEDGER,
+      KEYS.RETURNS,
+      KEYS.EXPENSES,
+    ].forEach((k) => setLocal(k, []));
+    localStorage.removeItem('tara_pos_held_bills');
   },
 };

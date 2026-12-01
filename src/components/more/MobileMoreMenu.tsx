@@ -349,6 +349,24 @@ export const MobileMoreMenu: React.FC<MobileMoreMenuProps> = ({
             <input type="file" accept=".json" onChange={handleImportBackup} className="hidden" />
           </label>
         </div>
+        <button
+          onClick={() => {
+            if (
+              confirm(
+                language === 'hi'
+                  ? 'क्या आप सभी डेमो कपड़े, बिल और ग्राहक हटाकर नई शुरुआत करना चाहते हैं? (दुकान की सेटिंग सुरक्षित रहेगी)'
+                  : 'Clear all demo items, bills & customers to start fresh? (Shop settings will be kept)'
+              )
+            ) {
+              StorageService.clearDemoData();
+              toast.success(language === 'hi' ? 'डेमो डेटा साफ हो गया! ऐप रीलोड हो रहा है...' : 'Demo data cleared! Reloading...');
+              setTimeout(() => window.location.reload(), 800);
+            }
+          }}
+          className="mt-2 w-full py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-xs rounded-xl active:scale-95 transition-all"
+        >
+          {language === 'hi' ? 'डेमो डेटा हटाएं (Start Fresh)' : 'Clear Demo Data (Start Fresh)'}
+        </button>
       </div>
 
       {/* Shop Info Footer Card */}

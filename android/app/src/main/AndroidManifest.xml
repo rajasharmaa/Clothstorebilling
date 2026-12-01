@@ -35,7 +35,10 @@
         </provider>
     </application>
 
-    <!-- Permissions for USB OTG Thermal Printer, Bluetooth Printer & PDF Storage -->
+    <!-- Permissions for Camera Barcode Scanner, USB OTG Thermal Printer, Bluetooth Printer & PDF Storage -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-permission android:name="android.permission.USB_PERMISSION" />
     <uses-permission android:name="android.permission.INTERNET" />

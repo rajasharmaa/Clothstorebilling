@@ -36,8 +36,10 @@ import {
   ChevronUp,
   SlidersHorizontal,
   Camera,
+  PauseCircle,
 } from 'lucide-react';
 import { CameraScannerModal } from './CameraScannerModal';
+import { getHeldBills, saveHeldBills, HeldBill } from '../../lib/heldBills';
 import { toast } from 'sonner';
 import { ReceiptModal } from './ReceiptModal';
 import { SplitPaymentModal } from './SplitPaymentModal';
@@ -69,7 +71,7 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
   const [cart, setCart] = useState<CartItem[]>([]);
 
   // Bill-Level Discount state
-  const [billDiscountType, setBillDiscountType] = useState<'PERCENT' | 'AMOUNT'>('AMOUNT');
+  const [billDiscountType, setBillDiscountType] = useState<'PERCENT' | 'AMOUNT'>('PERCENT');
   const [billDiscountValue, setBillDiscountValue] = useState<number>(0);
   const [billDiscountPercentDisplay, setBillDiscountPercentDisplay] = useState<string>('0');
   const [billDiscountAmountDisplay, setBillDiscountAmountDisplay] = useState<string>('0');
@@ -96,7 +98,7 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
   const [customItemName, setCustomItemName] = useState('');
   const [customItemPrice, setCustomItemPrice] = useState<number>(500);
   const [customItemQty, setCustomItemQty] = useState<number>(1);
-  const [customItemDiscount, setCustomItemDiscount] = useState<number>(50);
+  const [customItemDiscount, setCustomItemDiscount] = useState<number>(0);
 
   // Cart Sheet & Payment Sheet
   const [isCartSheetOpen, setIsCartSheetOpen] = useState(false);
@@ -106,6 +108,54 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
   const [finalizedSale, setFinalizedSale] = useState<Sale | null>(null);
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [heldBills, setHeldBills] = useState<HeldBill[]>(() => getHeldBills());
+  const [isHeldListOpen, setIsHeldListOpen] = useState(false);
+
+  const handleHoldBill = () => {
+    if (cart.length === 0) return;
+    const newHeld: HeldBill = {
+      id: 'hold_' + Date.now(),
+      savedAt: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+      customerName,
+      customerMobile,
+      cart,
+      billDiscountType,
+      billDiscountValue,
+    };
+    const next = [newHeld, ...heldBills];
+    setHeldBills(next);
+    saveHeldBills(next);
+    setCart([]);
+    setCustomerName('');
+    setCustomerMobile('');
+    setBillDiscountValue(0);
+    setBillDiscountPercentDisplay('0');
+    setBillDiscountAmountDisplay('0');
+    setIsCartSheetOpen(false);
+    toast.info('Bill Hold par rakh diya! Naya bill bana sakte hain.');
+  };
+
+  const handleResumeHeldBill = (bill: HeldBill) => {
+    if (cart.length > 0 && !confirm('Current cart replace ho jayega. Resume karein?')) return;
+    setCart(bill.cart);
+    setCustomerName(bill.customerName);
+    setCustomerMobile(bill.customerMobile);
+    setBillDiscountType(bill.billDiscountType);
+    setBillDiscountValue(bill.billDiscountValue);
+    if (bill.billDiscountType === 'PERCENT') {
+      setBillDiscountPercentDisplay(String(bill.billDiscountValue));
+      setBillDiscountAmountDisplay('0');
+    } else {
+      setBillDiscountAmountDisplay(String(bill.billDiscountValue));
+      setBillDiscountPercentDisplay('0');
+    }
+    const remaining = heldBills.filter((b) => b.id !== bill.id);
+    setHeldBills(remaining);
+    saveHeldBills(remaining);
+    setIsHeldListOpen(false);
+    setIsCartSheetOpen(true);
+    toast.success('Held bill wapas load ho gaya!');
+  };
 
   const handleScannedBarcode = (code: string) => {
     const trimmed = code.trim().toLowerCase();
@@ -120,23 +170,28 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
           toast.error(`Out of Stock: ${matched.size} / ${matched.color}`);
           return;
         }
-        const defaultPerPc = defaultPerPieceDiscount;
         const lineBase = round2(matched.sellingPrice * 1);
-        const initialDiscount = round2(Math.min(lineBase, defaultPerPc * 1));
-        const discPercent = lineBase > 0 ? round2((initialDiscount / lineBase) * 100) : 0;
         setCart((prev) => {
           const existingIndex = prev.findIndex((i) => i.variantId === matched.id);
           if (existingIndex >= 0) {
             const item = prev[existingIndex];
             const newQty = item.quantity + 1;
             const updatedLineBase = round2(item.rate * newQty);
-            const disc = round2(Math.min(updatedLineBase, defaultPerPc * newQty));
+            let disc = 0;
+            let discPct = item.discountPercent;
+            if (item.discountType === 'PERCENT') {
+              disc = round2((updatedLineBase * discPct) / 100);
+            } else {
+              const perPc = item.quantity > 0 ? item.discountAmount / item.quantity : 0;
+              disc = round2(Math.min(updatedLineBase, perPc * newQty));
+              discPct = updatedLineBase > 0 ? round2((disc / updatedLineBase) * 100) : 0;
+            }
             const updated = [...prev];
             updated[existingIndex] = {
               ...item,
               quantity: newQty,
               discountAmount: disc,
-              discountPercent: updatedLineBase > 0 ? round2((disc / updatedLineBase) * 100) : 0,
+              discountPercent: discPct,
               finalPrice: round2(updatedLineBase - disc),
             };
             return updated;
@@ -155,10 +210,10 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
                 rate: matched.sellingPrice,
                 purchasePrice: matched.purchasePrice,
                 quantity: 1,
-                discountType: 'AMOUNT',
-                discountPercent: discPercent,
-                discountAmount: initialDiscount,
-                finalPrice: round2(lineBase - initialDiscount),
+                discountType: 'PERCENT',
+                discountPercent: 0,
+                discountAmount: 0,
+                finalPrice: lineBase,
                 availableStock: matched.stock,
               },
               ...prev,
@@ -180,7 +235,7 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
     return shopSettings.cashierMaxDiscount || 15;
   }, [currentUser.role, shopSettings]);
 
-  const defaultPerPieceDiscount = shopSettings.defaultItemDiscountPerPiece ?? 50;
+  const defaultPerPieceDiscount = 0;
 
   const reloadData = () => {
     setProducts(StorageService.getProducts().filter((p) => p.active));
@@ -272,9 +327,15 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
         }
 
         const lineBase = round2(item.rate * newQty);
-        const perPc = item.quantity > 0 ? item.discountAmount / item.quantity : defaultPerPc;
-        const discAmount = round2(Math.min(lineBase, perPc * newQty));
-        const discPercent = lineBase > 0 ? round2((discAmount / lineBase) * 100) : 0;
+        let discAmount = 0;
+        let discPercent = item.discountPercent;
+        if (item.discountType === 'PERCENT') {
+          discAmount = round2((lineBase * discPercent) / 100);
+        } else {
+          const perPc = item.quantity > 0 ? item.discountAmount / item.quantity : defaultPerPc;
+          discAmount = round2(Math.min(lineBase, perPc * newQty));
+          discPercent = lineBase > 0 ? round2((discAmount / lineBase) * 100) : 0;
+        }
 
         const updated = [...prev];
         updated[existingIndex] = {
@@ -305,7 +366,7 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
           rate: sheetSelectedVariant.sellingPrice,
           purchasePrice: sheetSelectedVariant.purchasePrice,
           quantity: sheetQuantity,
-          discountType: 'AMOUNT',
+          discountType: 'PERCENT',
           discountPercent: discPercent,
           discountAmount: initialDiscount,
           finalPrice: round2(lineBase - initialDiscount),
@@ -333,8 +394,12 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
     }
 
     const lineBase = round2(customItemPrice * customItemQty);
-    const discAmount = round2(Math.min(lineBase, customItemDiscount * customItemQty));
-    const discPercent = lineBase > 0 ? round2((discAmount / lineBase) * 100) : 0;
+    const discRes = calculateDiscount({
+      baseAmount: lineBase,
+      enteredType: 'PERCENT',
+      value: customItemDiscount,
+      maxPercentAllowed: maxAllowedPercent,
+    });
 
     const customCartItem: CartItem = {
       variantId: 'custom_' + Date.now(),
@@ -349,10 +414,10 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
       rate: customItemPrice,
       purchasePrice: 0,
       quantity: customItemQty,
-      discountType: 'AMOUNT',
-      discountPercent: discPercent,
-      discountAmount: discAmount,
-      finalPrice: round2(lineBase - discAmount),
+      discountType: 'PERCENT',
+      discountPercent: discRes.percent,
+      discountAmount: discRes.amount,
+      finalPrice: discRes.finalAmount,
       availableStock: 999,
       isCustom: true,
     };
@@ -363,7 +428,7 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
     setCustomItemName('');
     setCustomItemPrice(500);
     setCustomItemQty(1);
-    setCustomItemDiscount(50);
+    setCustomItemDiscount(0);
   };
 
   // Update item quantity in cart
@@ -409,6 +474,29 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
 
   const removeItem = (variantId: string) => {
     setCart((prev) => prev.filter((i) => i.variantId !== variantId));
+  };
+
+  const handleItemRateChange = (variantId: string, valStr: string) => {
+    const newRate = Math.max(0, parseFloat(valStr) || 0);
+    setCart((prev) =>
+      prev.map((item) => {
+        if (item.variantId !== variantId) return item;
+        const lineBase = round2(newRate * item.quantity);
+        const res = calculateDiscount({
+          baseAmount: lineBase,
+          enteredType: item.discountType,
+          value: item.discountType === 'PERCENT' ? item.discountPercent : item.discountAmount,
+          maxPercentAllowed: maxAllowedPercent,
+        });
+        return {
+          ...item,
+          rate: newRate,
+          discountPercent: res.percent,
+          discountAmount: res.amount,
+          finalPrice: res.finalAmount,
+        };
+      })
+    );
   };
 
   // Synchronized item discount change
@@ -568,7 +656,9 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
     setIsPaymentSheetOpen(false);
     setIsCartSheetOpen(false);
     setCart([]);
+    setBillDiscountType('PERCENT');
     setBillDiscountValue(0);
+    setBillDiscountPercentDisplay('0');
     setBillDiscountAmountDisplay('0');
     setCashReceived('');
     setSplitDetails(null);
@@ -649,6 +739,21 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
             <Plus className="w-3.5 h-3.5" />
             <span>Custom</span>
           </button>
+
+          {heldBills.length > 0 && (
+            <button
+              onClick={() =>
+                heldBills.length === 1
+                  ? handleResumeHeldBill(heldBills[0])
+                  : setIsHeldListOpen(true)
+              }
+              className="px-2.5 py-2 bg-amber-100 hover:bg-amber-200 active:scale-95 border border-amber-300 text-amber-800 font-bold text-xs rounded-xl flex items-center space-x-1 shrink-0 h-10"
+              title="Resume Held Bill"
+            >
+              <PauseCircle className="w-3.5 h-3.5" />
+              <span>{heldBills.length}</span>
+            </button>
+          )}
         </div>
 
         {/* Category Filter Chips */}
@@ -983,14 +1088,16 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
 
               <div>
                 <label className="block font-bold text-slate-700 uppercase mb-1">
-                  Discount Per Piece (₹)
+                  Discount (%)
                 </label>
                 <input
                   type="number"
                   min="0"
+                  max="100"
                   step="any"
                   value={customItemDiscount || ''}
                   onChange={(e) => setCustomItemDiscount(parseFloat(e.target.value) || 0)}
+                  placeholder="0"
                   className="w-full px-3 py-2.5 text-base font-bold font-mono border border-slate-300 rounded-xl text-emerald-700"
                 />
               </div>
@@ -1020,12 +1127,24 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
                   Active Bill ({billSummary.totalQuantity} Pieces)
                 </h3>
               </div>
-              <button
-                onClick={() => setIsCartSheetOpen(false)}
-                className="w-7 h-7 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center space-x-2">
+                {cart.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleHoldBill}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[11px] font-bold flex items-center space-x-1 border border-amber-400/30"
+                  >
+                    <PauseCircle className="w-3.5 h-3.5" />
+                    <span>Hold</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => setIsCartSheetOpen(false)}
+                  className="w-7 h-7 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {/* Customer Bar */}
@@ -1066,7 +1185,18 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
                         <span className="font-semibold text-slate-700 bg-slate-100 px-1.5 py-0.2 rounded">
                           {item.color}
                         </span>
-                        <span className="font-mono text-slate-400">@ ₹{item.rate}</span>
+                        <label className="inline-flex items-center space-x-0.5 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 font-mono text-slate-700">
+                          <span>₹</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={item.rate || ''}
+                            onChange={(e) => handleItemRateChange(item.variantId, e.target.value)}
+                            className="w-12 bg-transparent font-bold text-slate-900 focus:outline-none"
+                            title="Rate (₹)"
+                          />
+                        </label>
                       </div>
                     </div>
                     <button
@@ -1097,29 +1227,48 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
                       </button>
                     </div>
 
-                    {/* Discount Input */}
-                    <div className="flex items-center space-x-1 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1">
-                      <span className="text-[10px] font-bold text-slate-500">Disc ₹:</span>
+                    {/* Discount Input (% or ₹ toggle) */}
+                    <div className="flex items-center space-x-1 bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleItemDiscountChange(
+                            item.variantId,
+                            item.discountType === 'PERCENT' ? 'AMOUNT' : 'PERCENT',
+                            String(item.discountType === 'PERCENT' ? item.discountAmount : item.discountPercent)
+                          )
+                        }
+                        className="px-1.5 py-0.5 text-[10px] font-black rounded bg-blue-100 text-blue-700 hover:bg-blue-200"
+                        title="Toggle % / ₹"
+                      >
+                        {item.discountType === 'PERCENT' ? '%' : '₹'}
+                      </button>
                       <input
                         type="number"
                         min="0"
+                        max={item.discountType === 'PERCENT' ? 100 : undefined}
                         step="any"
-                        value={item.discountAmount || ''}
-                        onChange={(e) =>
-                          handleItemDiscountChange(item.variantId, 'AMOUNT', e.target.value)
+                        value={
+                          item.discountType === 'PERCENT'
+                            ? item.discountPercent || ''
+                            : item.discountAmount || ''
                         }
-                        className="w-14 text-xs font-bold text-right bg-transparent focus:outline-none text-emerald-700"
+                        onChange={(e) =>
+                          handleItemDiscountChange(item.variantId, item.discountType, e.target.value)
+                        }
+                        placeholder="0"
+                        className="w-12 text-xs font-bold text-right bg-transparent focus:outline-none text-emerald-700 font-mono"
                       />
                     </div>
 
                     {/* Total */}
                     <div className="text-right">
                       <div className="font-black text-sm text-slate-900 font-mono">
-                        ₹{(item.rate * item.quantity).toFixed(2)}
+                        ₹{item.finalPrice.toFixed(2)}
                       </div>
                       {item.discountAmount > 0 && (
                         <div className="text-[10px] text-emerald-600 font-semibold">
-                          {t.discount}: -₹{item.discountAmount.toFixed(2)}
+                          -₹{item.discountAmount.toFixed(2)} ({item.discountPercent}%)
                         </div>
                       )}
                     </div>
@@ -1128,22 +1277,59 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
               ))}
 
               {/* Bill-level Discount Bar */}
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between text-xs">
-                <span className="font-bold text-slate-700 flex items-center space-x-1">
-                  <Tag className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Extra Bill Discount:</span>
-                </span>
-                <div className="flex items-center space-x-1 bg-white border border-slate-300 rounded-lg px-2 py-1">
-                  <span className="font-bold text-slate-500">₹</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={billDiscountAmountDisplay === '0' ? '' : billDiscountAmountDisplay}
-                    onChange={(e) => handleBillDiscountChange('AMOUNT', e.target.value)}
-                    placeholder="0"
-                    className="w-16 text-xs font-bold text-right bg-transparent focus:outline-none text-emerald-700 font-mono"
-                  />
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-700 flex items-center space-x-1">
+                    <Tag className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Extra Bill Discount:</span>
+                  </span>
+                  <div className="flex items-center space-x-1 bg-white border border-slate-300 rounded-lg px-1.5 py-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleBillDiscountChange(
+                          billDiscountType === 'PERCENT' ? 'AMOUNT' : 'PERCENT',
+                          billDiscountType === 'PERCENT'
+                            ? billDiscountAmountDisplay
+                            : billDiscountPercentDisplay
+                        )
+                      }
+                      className="px-1.5 py-0.5 text-[10px] font-black rounded bg-blue-100 text-blue-700 hover:bg-blue-200"
+                      title="Toggle % / ₹"
+                    >
+                      {billDiscountType === 'PERCENT' ? '%' : '₹'}
+                    </button>
+                    <input
+                      type="number"
+                      min="0"
+                      max={billDiscountType === 'PERCENT' ? 100 : undefined}
+                      step="any"
+                      value={
+                        billDiscountType === 'PERCENT'
+                          ? billDiscountPercentDisplay === '0'
+                            ? ''
+                            : billDiscountPercentDisplay
+                          : billDiscountAmountDisplay === '0'
+                          ? ''
+                          : billDiscountAmountDisplay
+                      }
+                      onChange={(e) => handleBillDiscountChange(billDiscountType, e.target.value)}
+                      placeholder="0"
+                      className="w-16 text-xs font-bold text-right bg-transparent focus:outline-none text-emerald-700 font-mono"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-end space-x-1.5">
+                  {(billDiscountType === 'PERCENT' ? [5, 10, 15, 20] : [50, 100]).map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => handleBillDiscountChange(billDiscountType, String(val))}
+                      className="px-2 py-0.5 text-[11px] font-bold rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200"
+                    >
+                      {billDiscountType === 'PERCENT' ? `${val}%` : `₹${val}`}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -1398,6 +1584,37 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
         onClose={() => setIsScannerOpen(false)}
         onScan={handleScannedBarcode}
       />
+
+      {/* Held Bills Picker Modal */}
+      {isHeldListOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl">
+            <div className="p-3.5 bg-slate-900 text-white flex items-center justify-between">
+              <h3 className="font-bold text-sm">Held Bills ({heldBills.length})</h3>
+              <button onClick={() => setIsHeldListOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 space-y-2 max-h-80 overflow-y-auto">
+              {heldBills.map((hb) => (
+                <button
+                  key={hb.id}
+                  onClick={() => handleResumeHeldBill(hb)}
+                  className="w-full p-3 rounded-xl border border-slate-200 hover:border-blue-400 bg-slate-50 text-left flex items-center justify-between"
+                >
+                  <div>
+                    <div className="font-bold text-xs text-slate-900">
+                      {hb.customerName || 'Walk-in Customer'} ({hb.cart.length} items)
+                    </div>
+                    <div className="text-[11px] text-slate-500">Saved at {hb.savedAt}</div>
+                  </div>
+                  <span className="text-xs font-bold text-blue-600">Resume →</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

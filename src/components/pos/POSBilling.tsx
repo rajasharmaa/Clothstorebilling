@@ -39,8 +39,10 @@ import {
   X,
   Split,
   Camera,
+  PauseCircle,
 } from 'lucide-react';
 import { CameraScannerModal } from './CameraScannerModal';
+import { getHeldBills, saveHeldBills, HeldBill } from '../../lib/heldBills';
 import { toast } from 'sonner';
 import { ReceiptModal } from './ReceiptModal';
 import { SplitPaymentModal } from './SplitPaymentModal';
@@ -77,8 +79,8 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
   // Active Cart State
   const [cart, setCart] = useState<CartItem[]>([]);
 
-  // Bill-Level Discount state (Rupees only)
-  const [billDiscountType, setBillDiscountType] = useState<'PERCENT' | 'AMOUNT'>('AMOUNT');
+  // Bill-Level Discount state (% or ₹)
+  const [billDiscountType, setBillDiscountType] = useState<'PERCENT' | 'AMOUNT'>('PERCENT');
   const [billDiscountValue, setBillDiscountValue] = useState<number>(0);
   const [billDiscountPercentDisplay, setBillDiscountPercentDisplay] = useState<string>('0');
   const [billDiscountAmountDisplay, setBillDiscountAmountDisplay] = useState<string>('0');
@@ -99,6 +101,47 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
   const [finalizedSale, setFinalizedSale] = useState<Sale | null>(null);
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [heldBills, setHeldBills] = useState<HeldBill[]>(() => getHeldBills());
+  const [isHeldListOpen, setIsHeldListOpen] = useState(false);
+
+  const handleHoldBill = () => {
+    if (cart.length === 0) return;
+    const newHeld: HeldBill = {
+      id: 'hold_' + Date.now(),
+      savedAt: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+      customerName,
+      customerMobile,
+      cart,
+      billDiscountType,
+      billDiscountValue,
+    };
+    const next = [newHeld, ...heldBills];
+    setHeldBills(next);
+    saveHeldBills(next);
+    handleResetForNextBill();
+    toast.info('Bill parked / held!');
+  };
+
+  const handleResumeHeldBill = (bill: HeldBill) => {
+    if (cart.length > 0 && !confirm('Current cart will be replaced. Resume held bill?')) return;
+    setCart(bill.cart);
+    setCustomerName(bill.customerName);
+    setCustomerMobile(bill.customerMobile);
+    setBillDiscountType(bill.billDiscountType);
+    setBillDiscountValue(bill.billDiscountValue);
+    if (bill.billDiscountType === 'PERCENT') {
+      setBillDiscountPercentDisplay(String(bill.billDiscountValue));
+      setBillDiscountAmountDisplay('0');
+    } else {
+      setBillDiscountAmountDisplay(String(bill.billDiscountValue));
+      setBillDiscountPercentDisplay('0');
+    }
+    const remaining = heldBills.filter((b) => b.id !== bill.id);
+    setHeldBills(remaining);
+    saveHeldBills(remaining);
+    setIsHeldListOpen(false);
+    toast.success('Held bill resumed!');
+  };
 
   const handleScannedBarcode = (code: string) => {
     const trimmed = code.trim().toLowerCase();
@@ -127,9 +170,7 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
   const [customItemName, setCustomItemName] = useState('');
   const [customItemPrice, setCustomItemPrice] = useState<number>(500);
   const [customItemQty, setCustomItemQty] = useState<number>(1);
-  const [customItemDiscount, setCustomItemDiscount] = useState<number>(
-    shopSettings.defaultItemDiscountPerPiece || 50
-  );
+  const [customItemDiscount, setCustomItemDiscount] = useState<number>(0);
 
   const handleAddCustomItem = (e: React.FormEvent) => {
     e.preventDefault();
@@ -143,8 +184,12 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
     }
 
     const lineBase = round2(customItemPrice * customItemQty);
-    const discAmount = round2(Math.min(lineBase, customItemDiscount * customItemQty));
-    const discPercent = lineBase > 0 ? round2((discAmount / lineBase) * 100) : 0;
+    const discRes = calculateDiscount({
+      baseAmount: lineBase,
+      enteredType: 'PERCENT',
+      value: customItemDiscount,
+      maxPercentAllowed: maxAllowedPercent,
+    });
 
     const customCartItem: CartItem = {
       variantId: 'custom_' + Date.now(),
@@ -159,10 +204,10 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
       rate: customItemPrice,
       purchasePrice: 0,
       quantity: customItemQty,
-      discountType: 'AMOUNT',
-      discountPercent: discPercent,
-      discountAmount: discAmount,
-      finalPrice: round2(lineBase - discAmount),
+      discountType: 'PERCENT',
+      discountPercent: discRes.percent,
+      discountAmount: discRes.amount,
+      finalPrice: discRes.finalAmount,
       availableStock: 999,
       isCustom: true,
     };
@@ -173,7 +218,7 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
     setCustomItemName('');
     setCustomItemPrice(500);
     setCustomItemQty(1);
-    setCustomItemDiscount(shopSettings.defaultItemDiscountPerPiece || 50);
+    setCustomItemDiscount(0);
   };
 
   // Focus ref for search
@@ -297,10 +342,8 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
         };
         return updated;
       } else {
-        // New item in cart: automatically apply ₹50 discount per piece
+        // New item in cart: start with 0% discount so cashier enters % or ₹
         const lineBase = variant.sellingPrice;
-        const initialDiscount = Math.min(lineBase, defaultPerPc);
-        const discPercent = lineBase > 0 ? round2((initialDiscount / lineBase) * 100) : 0;
 
         const newItem: CartItem = {
           variantId: variant.id,
@@ -315,10 +358,10 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
           rate: variant.sellingPrice,
           purchasePrice: variant.purchasePrice,
           quantity: 1,
-          discountType: 'AMOUNT',
-          discountPercent: discPercent,
-          discountAmount: initialDiscount,
-          finalPrice: round2(lineBase - initialDiscount),
+          discountType: 'PERCENT',
+          discountPercent: 0,
+          discountAmount: 0,
+          finalPrice: lineBase,
           availableStock: variant.stock,
         };
         return [newItem, ...prev];
@@ -398,6 +441,29 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
   // Remove item
   const removeItem = (variantId: string) => {
     setCart((prev) => prev.filter((i) => i.variantId !== variantId));
+  };
+
+  const handleItemRateChange = (variantId: string, valStr: string) => {
+    const newRate = Math.max(0, parseFloat(valStr) || 0);
+    setCart((prev) =>
+      prev.map((item) => {
+        if (item.variantId !== variantId) return item;
+        const lineBase = round2(newRate * item.quantity);
+        const res = calculateDiscount({
+          baseAmount: lineBase,
+          enteredType: item.discountType,
+          value: item.discountType === 'PERCENT' ? item.discountPercent : item.discountAmount,
+          maxPercentAllowed: maxAllowedPercent,
+        });
+        return {
+          ...item,
+          rate: newRate,
+          discountPercent: res.percent,
+          discountAmount: res.amount,
+          finalPrice: res.finalAmount,
+        };
+      })
+    );
   };
 
   // Synchronized Item-Level Discount Input (% or ₹)
@@ -578,6 +644,7 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
   // Reset cart for next bill
   const handleResetForNextBill = () => {
     setCart([]);
+    setBillDiscountType('PERCENT');
     setBillDiscountValue(0);
     setBillDiscountPercentDisplay('0');
     setBillDiscountAmountDisplay('0');
@@ -777,14 +844,39 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
             </h3>
           </div>
           <div className="flex items-center space-x-2">
-            {cart.length > 0 && (
+            {heldBills.length > 0 && (
               <button
-                onClick={() => setCart([])}
-                className="text-xs text-slate-400 hover:text-rose-400 px-2 py-1 rounded transition-colors"
-                title="Clear Cart"
+                type="button"
+                onClick={() =>
+                  heldBills.length === 1
+                    ? handleResumeHeldBill(heldBills[0])
+                    : setIsHeldListOpen(true)
+                }
+                className="text-xs bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-400/30 px-2 py-1 rounded flex items-center space-x-1 font-bold"
+                title="Resume Held Bill"
               >
-                Clear Cart
+                <PauseCircle className="w-3.5 h-3.5" />
+                <span>Held ({heldBills.length})</span>
               </button>
+            )}
+            {cart.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleHoldBill}
+                  className="text-xs text-amber-300 hover:text-amber-200 px-2 py-1 rounded transition-colors font-semibold"
+                  title="Hold / Park Bill"
+                >
+                  Hold
+                </button>
+                <button
+                  onClick={() => setCart([])}
+                  className="text-xs text-slate-400 hover:text-rose-400 px-2 py-1 rounded transition-colors"
+                  title="Clear Cart"
+                >
+                  Clear Cart
+                </button>
+              </>
             )}
             <span className="text-xs font-mono font-bold bg-blue-600/40 text-blue-300 border border-blue-500/30 px-2 py-0.5 rounded">
               {StorageService.getNextBillNumber()}
@@ -840,7 +932,18 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
                       <span className="font-semibold text-slate-700 bg-slate-100 px-1.5 py-0.2 rounded">
                         Color: {item.color}
                       </span>
-                      <span className="font-mono text-slate-400">₹{item.rate}/ea</span>
+                      <label className="inline-flex items-center space-x-0.5 text-slate-600">
+                        <span>₹</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={item.rate || ''}
+                          onChange={(e) => handleItemRateChange(item.variantId, e.target.value)}
+                          className="w-16 px-1 py-0.5 font-mono font-bold text-slate-800 border border-slate-200 rounded bg-slate-50 focus:border-blue-400 focus:bg-white outline-none"
+                          title="Edit rate for this bill"
+                        />
+                      </label>
                     </div>
                   </div>
                   <button
@@ -872,17 +975,39 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
                     </button>
                   </div>
 
-                  {/* Item Discount (Rupees only) */}
+                  {/* Item Discount (% or ₹ toggle) */}
                   <div className="flex flex-col items-end">
-                    <div className="flex items-center space-x-1 bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 shadow-xs">
-                      <span className="text-[11px] font-bold text-slate-500">Disc ₹:</span>
+                    <div className="flex items-center space-x-1 bg-slate-50 border border-slate-300 rounded-lg px-1.5 py-1 shadow-xs">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleItemDiscountChange(
+                            item.variantId,
+                            item.discountType === 'PERCENT' ? 'AMOUNT' : 'PERCENT',
+                            String(
+                              item.discountType === 'PERCENT'
+                                ? item.discountAmount
+                                : item.discountPercent
+                            )
+                          )
+                        }
+                        className="px-1.5 py-0.5 text-[10px] font-black rounded bg-blue-100 text-blue-700 hover:bg-blue-200"
+                        title="Toggle % / ₹"
+                      >
+                        {item.discountType === 'PERCENT' ? '%' : '₹'}
+                      </button>
                       <input
                         type="number"
                         min="0"
+                        max={item.discountType === 'PERCENT' ? 100 : undefined}
                         step="any"
-                        value={item.discountAmount || ''}
+                        value={
+                          item.discountType === 'PERCENT'
+                            ? item.discountPercent || ''
+                            : item.discountAmount || ''
+                        }
                         onChange={(e) =>
-                          handleItemDiscountChange(item.variantId, 'AMOUNT', e.target.value)
+                          handleItemDiscountChange(item.variantId, item.discountType, e.target.value)
                         }
                         placeholder="0"
                         className="w-14 text-xs font-bold text-right bg-transparent focus:outline-none text-emerald-700 font-mono"
@@ -895,10 +1020,10 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
                     )}
                   </div>
 
-                  {/* Item Original Selling Price Line Total */}
+                  {/* Item Line Total */}
                   <div className="text-right">
                     <div className="font-extrabold text-sm text-slate-900 font-mono">
-                      ₹{(item.rate * item.quantity).toFixed(2)}
+                      ₹{item.finalPrice.toFixed(2)}
                     </div>
                   </div>
                 </div>
@@ -916,18 +1041,37 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
             </span>
 
             <div className="flex items-center space-x-2">
-              <div className="flex items-center space-x-1 bg-white border border-slate-300 rounded-lg px-2.5 py-1 focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-blue-500 shadow-xs">
-                <span className="text-xs font-bold text-slate-600">₹</span>
+              <div className="flex items-center space-x-1 bg-white border border-slate-300 rounded-lg px-1.5 py-1 focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-blue-500 shadow-xs">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleBillDiscountChange(
+                      billDiscountType === 'PERCENT' ? 'AMOUNT' : 'PERCENT',
+                      billDiscountType === 'PERCENT'
+                        ? billDiscountAmountDisplay
+                        : billDiscountPercentDisplay
+                    )
+                  }
+                  className="px-1.5 py-0.5 text-[11px] font-black rounded bg-blue-100 text-blue-700 hover:bg-blue-200"
+                  title="Toggle % / ₹"
+                >
+                  {billDiscountType === 'PERCENT' ? '%' : '₹'}
+                </button>
                 <input
                   type="number"
                   min="0"
+                  max={billDiscountType === 'PERCENT' ? 100 : undefined}
                   step="any"
                   value={
-                    billDiscountAmountDisplay === '0' && billDiscountValue === 0
+                    billDiscountType === 'PERCENT'
+                      ? billDiscountPercentDisplay === '0' && billDiscountValue === 0
+                        ? ''
+                        : billDiscountPercentDisplay
+                      : billDiscountAmountDisplay === '0' && billDiscountValue === 0
                       ? ''
                       : billDiscountAmountDisplay
                   }
-                  onChange={(e) => handleBillDiscountChange('AMOUNT', e.target.value)}
+                  onChange={(e) => handleBillDiscountChange(billDiscountType, e.target.value)}
                   placeholder="0"
                   className="w-16 text-xs font-bold text-right bg-transparent focus:outline-none text-emerald-700 font-mono"
                 />
@@ -935,14 +1079,14 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
 
               {/* Quick discount chips */}
               <div className="flex items-center space-x-1">
-                {[50, 100].map((amt) => (
+                {(billDiscountType === 'PERCENT' ? [5, 10, 15] : [50, 100]).map((val) => (
                   <button
-                    key={amt}
+                    key={val}
                     type="button"
-                    onClick={() => handleBillDiscountChange('AMOUNT', String(amt))}
+                    onClick={() => handleBillDiscountChange(billDiscountType, String(val))}
                     className="px-2 py-1 text-[11px] font-bold rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors border border-slate-200 active:scale-95"
                   >
-                    +₹{amt}
+                    {billDiscountType === 'PERCENT' ? `${val}%` : `+₹${val}`}
                   </button>
                 ))}
               </div>
@@ -1239,14 +1383,16 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  {t.itemDiscountPrompt}
+                  Discount (%)
                 </label>
                 <input
                   type="number"
                   min="0"
+                  max="100"
                   step="any"
                   value={customItemDiscount || ''}
                   onChange={(e) => setCustomItemDiscount(parseFloat(e.target.value) || 0)}
+                  placeholder="0"
                   className="w-full px-3 py-2 text-sm font-bold font-mono border border-slate-300 rounded-xl text-emerald-700"
                 />
               </div>
@@ -1297,6 +1443,37 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
         onClose={() => setIsScannerOpen(false)}
         onScan={handleScannedBarcode}
       />
+
+      {/* Held Bills Picker Modal */}
+      {isHeldListOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl">
+            <div className="p-3.5 bg-slate-900 text-white flex items-center justify-between">
+              <h3 className="font-bold text-sm">Held Bills ({heldBills.length})</h3>
+              <button onClick={() => setIsHeldListOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 space-y-2 max-h-80 overflow-y-auto">
+              {heldBills.map((hb) => (
+                <button
+                  key={hb.id}
+                  onClick={() => handleResumeHeldBill(hb)}
+                  className="w-full p-3 rounded-xl border border-slate-200 hover:border-blue-400 bg-slate-50 text-left flex items-center justify-between"
+                >
+                  <div>
+                    <div className="font-bold text-xs text-slate-900">
+                      {hb.customerName || 'Walk-in Customer'} ({hb.cart.length} items)
+                    </div>
+                    <div className="text-[11px] text-slate-500">Saved at {hb.savedAt}</div>
+                  </div>
+                  <span className="text-xs font-bold text-blue-600">Resume →</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

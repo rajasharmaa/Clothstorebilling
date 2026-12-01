@@ -737,12 +737,26 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
                       Re-initializes fresh Tara Collection apparel catalogue and demo transactions
                     </div>
                   </div>
-                  <button
-                    onClick={handleResetDemo}
-                    className="px-4 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 font-bold rounded-xl"
-                  >
-                    Reset Demo
-                  </button>
+                  <div className="flex items-center space-x-2">
+                    <button
+                      onClick={() => {
+                        if (confirm('Clear all demo products, bills & customers to start fresh? Your shop settings & staff will be kept.')) {
+                          StorageService.clearDemoData();
+                          toast.success('Demo data cleared! Reloading...');
+                          setTimeout(() => window.location.reload(), 800);
+                        }
+                      }}
+                      className="px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold rounded-xl"
+                    >
+                      Start Fresh
+                    </button>
+                    <button
+                      onClick={handleResetDemo}
+                      className="px-4 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 font-bold rounded-xl"
+                    >
+                      Reset Demo
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

@@ -44,6 +44,7 @@ export default function Index() {
 
   // Mobile active tab: 'billing' | 'stock' | 'bills' | 'more'
   const [mobileTab, setMobileTab] = useState<MobileTab>('billing');
+  const [cartCount, setCartCount] = useState(0);
 
   const [currentUser, setCurrentUser] = useState<User>(StorageService.getCurrentUser());
   const [shopSettings, setShopSettings] = useState<ShopSettings>(StorageService.getSettings());
@@ -82,7 +83,11 @@ export default function Index() {
         {/* Mobile Main Body */}
         <main className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
           {mobileTab === 'billing' && (
-            <MobileBilling currentUser={currentUser} shopSettings={shopSettings} />
+            <MobileBilling
+              currentUser={currentUser}
+              shopSettings={shopSettings}
+              onCartChange={setCartCount}
+            />
           )}
 
           {mobileTab === 'stock' && (
@@ -108,7 +113,7 @@ export default function Index() {
         <MobileBottomNav
           activeTab={mobileTab}
           setActiveTab={setMobileTab}
-          cartCount={0}
+          cartCount={cartCount}
         />
 
         {/* PIN & Role Authentication Switch Modal */}
