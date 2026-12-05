@@ -50,6 +50,26 @@ export default function Index() {
   const [shopSettings, setShopSettings] = useState<ShopSettings>(StorageService.getSettings());
   const [isUserSwitchOpen, setIsUserSwitchOpen] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [backupDismissed, setBackupDismissed] = useState(false);
+
+  const needsWeeklyBackup =
+    isAuthenticated &&
+    !backupDismissed &&
+    currentUser.role === 'ADMIN' &&
+    StorageService.getSales().length > 0 &&
+    Date.now() - Number(localStorage.getItem('tara_pos_last_backup') || 0) > 7 * 86400 * 1000;
+
+  const handleQuickBackup = () => {
+    const json = StorageService.exportBackup();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `tara_pos_backup_${new Date().toISOString().split('T')[0]}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setBackupDismissed(true);
+  };
 
   const handleUserChanged = (u: User) => {
     setCurrentUser(u);
@@ -87,6 +107,20 @@ export default function Index() {
           shopSettings={shopSettings}
           onSwitchUser={() => setIsUserSwitchOpen(true)}
         />
+
+        {needsWeeklyBackup && (
+          <div className="bg-amber-50 border-b border-amber-200 px-3 py-1.5 flex items-center justify-between text-[11px] text-amber-900 shrink-0">
+            <span className="font-bold">Weekly Backup Reminder: Save your shop data!</span>
+            <div className="flex items-center space-x-2">
+              <button onClick={handleQuickBackup} className="px-2 py-0.5 bg-amber-600 text-white font-bold rounded">
+                Backup Now
+              </button>
+              <button onClick={() => setBackupDismissed(true)} className="text-amber-700 font-bold">
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Mobile Main Body */}
         <main className="flex-1 flex flex-col min-h-0 overflow-hidden relative">

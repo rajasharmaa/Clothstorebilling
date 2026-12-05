@@ -21,10 +21,11 @@ import {
   CheckCircle,
   Package,
   Download,
+  Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useLanguage } from '../../lib/i18n';
-import { exportToCSV } from '../../lib/csvExport';
+import { exportToCSV, parseStockCSV } from '../../lib/csvExport';
 
 interface InventoryManagerProps {
   currentUser: User;
@@ -284,14 +285,51 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
           </div>
         )}
 
-        <button
-          onClick={handleExportCSV}
-          className="flex items-center space-x-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold transition-all shadow-xs"
-          title="Download CSV"
-        >
-          <Download className="w-3.5 h-3.5" />
-          <span>{language === 'hi' ? 'CSV डाउनलोड' : 'Export CSV'}</span>
-        </button>
+        <div className="flex items-center space-x-2">
+          <button
+            onClick={handleExportCSV}
+            className="flex items-center space-x-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold transition-all shadow-xs"
+            title="Download CSV"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{language === 'hi' ? 'CSV डाउनलोड' : 'Export CSV'}</span>
+          </button>
+          {currentUser.role !== 'CASHIER' && (
+            <label
+              className="flex items-center space-x-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer"
+              title="Bulk Import CSV"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>{language === 'hi' ? 'CSV अपलोड' : 'Import CSV'}</span>
+              <input
+                type="file"
+                accept=".csv"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = (ev) => {
+                    const { products: imported, variantCount } = parseStockCSV(
+                      String(ev.target?.result || ''),
+                      shopSettings.shopName || 'Tara',
+                      shopSettings.lowStockThresholdDefault || 3
+                    );
+                    if (imported.length === 0) {
+                      toast.error('CSV file is empty or invalid');
+                      return;
+                    }
+                    imported.forEach((p) => StorageService.saveProduct(p));
+                    reload();
+                    toast.success(`Imported ${imported.length} products (${variantCount} variants)!`);
+                  };
+                  reader.readAsText(file);
+                }}
+              />
+            </label>
+          )}
+        </div>
       </div>
 
       {/* Content Area */}

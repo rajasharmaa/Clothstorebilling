@@ -26,10 +26,12 @@ import {
   Download,
   Upload,
   Camera,
+  Printer,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useLanguage } from '../../lib/i18n';
-import { exportToCSV } from '../../lib/csvExport';
+import { exportToCSV, parseStockCSV } from '../../lib/csvExport';
+import { generateCode128SVG } from '../../lib/receipt';
 import { CameraScannerModal } from '../pos/CameraScannerModal';
 
 interface MobileStockManagerProps {
@@ -63,6 +65,13 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
   const [newProductName, setNewProductName] = useState('');
   const [newProductCategory, setNewProductCategory] = useState<ClothingCategory>('Jeans');
+  const [quickBatchRate, setQuickBatchRate] = useState<string>('999');
+  const [quickBatchQty, setQuickBatchQty] = useState<string>('10');
+  const [editingProductMeta, setEditingProductMeta] = useState<{
+    id: string;
+    name: string;
+    category: ClothingCategory;
+  } | null>(null);
   const [scannerTarget, setScannerTarget] = useState<
     null | { type: 'search' } | { type: 'variant'; index: number } | { type: 'editVariant' }
   >(null);
@@ -120,6 +129,32 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
   });
 
   // Handle stock + permanent price/barcode update submit
+  const handlePrintBarcodeTag = (product: Product, variant: ProductVariant, priceOverride?: number, barcodeOverride?: string) => {
+    const code = (barcodeOverride || variant.barcode || variant.sku || product.code).trim();
+    const rate = priceOverride ?? variant.sellingPrice;
+    const svg = generateCode128SVG(code, 34);
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{size:50mm 30mm;margin:1mm;}body{font-family:Arial,sans-serif;margin:0;padding:2mm;text-align:center;color:#000;}</style></head><body>
+      <div style="font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:0.4px;">${shopSettings.shopName}</div>
+      <div style="font-size:10px;font-weight:700;margin:1px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${product.name}</div>
+      <div style="font-size:8.5px;margin-bottom:2px;">Size: <strong>${variant.size}</strong> | ${variant.color} &nbsp; <strong style="font-size:11px;">₹${rate.toFixed(0)}</strong></div>
+      ${svg}
+      <div style="font-family:monospace;font-size:8px;font-weight:700;margin-top:1px;">${code}</div>
+    </body></html>`;
+    const androidPrint = (window as unknown as { AndroidPrint?: { printHTML?: (h: string, name: string) => void } }).AndroidPrint;
+    if (androidPrint?.printHTML) {
+      androidPrint.printHTML(html, `Tag_${code}`);
+      toast.success('Printing barcode tag...');
+      return;
+    }
+    const w = window.open('', '_blank', 'width=320,height=220');
+    if (w) {
+      w.document.write(html);
+      w.document.close();
+      w.focus();
+      setTimeout(() => w.print(), 250);
+    }
+  };
+
   const handleSaveAdjustment = (e: React.FormEvent) => {
     e.preventDefault();
     if (!adjustmentTarget) return;
@@ -324,66 +359,18 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (ev) => {
-      const text = String(ev.target?.result || '').replace(/^\uFEFF/, '');
-      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-      if (lines.length < 2) {
-        toast.error('CSV file is empty');
+      const { products: imported, variantCount } = parseStockCSV(
+        String(ev.target?.result || ''),
+        shopSettings.shopName || 'Tara',
+        shopSettings.lowStockThresholdDefault || 3
+      );
+      if (imported.length === 0) {
+        toast.error('CSV file is empty or invalid');
         return;
       }
-      const parseRow = (line: string) =>
-        line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((c) => c.replace(/^"|"$/g, '').replace(/""/g, '"').trim());
-
-      const grouped = new Map<string, Product>();
-      let addedVariants = 0;
-
-      for (let i = 1; i < lines.length; i++) {
-        const cols = parseRow(lines[i]);
-        const name = cols[0];
-        if (!name) continue;
-        const cat = (CLOTHING_CATEGORIES.includes(cols[1] as ClothingCategory) ? cols[1] : 'Other') as ClothingCategory;
-        const sku = cols[2] || `${cat.slice(0, 3).toUpperCase()}-${i}`;
-        const barcode = cols[3] || '';
-        const size = cols[4] || 'Free';
-        const color = cols[5] || 'Mix';
-        const cost = Math.max(0, parseFloat(cols[6]) || 0);
-        const price = Math.max(0, parseFloat(cols[7]) || 0);
-        const mrp = Math.max(price, parseFloat(cols[8]) || price);
-        const stock = Math.max(0, parseInt(cols[9], 10) || 0);
-
-        const key = `${name.toLowerCase()}::${cat}`;
-        let prod = grouped.get(key);
-        if (!prod) {
-          prod = {
-            id: `prod_${Date.now()}_${i}`,
-            name,
-            code: `${cat.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-3)}${i}`,
-            category: cat,
-            brand: shopSettings.shopName || 'Tara',
-            variants: [],
-            active: true,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          };
-          grouped.set(key, prod);
-        }
-        prod.variants.push({
-          id: `var_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 5)}`,
-          sku,
-          barcode,
-          size,
-          color,
-          purchasePrice: cost,
-          sellingPrice: price,
-          mrp,
-          stock,
-          minStockAlert: shopSettings.lowStockThresholdDefault || 3,
-        });
-        addedVariants++;
-      }
-
-      grouped.forEach((p) => StorageService.saveProduct(p));
+      imported.forEach((p) => StorageService.saveProduct(p));
       reload();
-      toast.success(`Imported ${grouped.size} products (${addedVariants} items)!`);
+      toast.success(`Imported ${imported.length} products (${variantCount} items)!`);
     };
     reader.readAsText(file);
   };
@@ -542,24 +529,40 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
                       {totalStock} pcs total
                     </span>
                     {currentUser.role !== 'CASHIER' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (confirm(`"${p.name}" ko delete karein?`)) {
-                            const res = StorageService.deleteProduct(p.id);
-                            if (res.success) {
-                              toast.success('Product deleted');
-                              reload();
-                            } else {
-                              toast.error(res.error || 'Cannot delete product');
-                            }
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingProductMeta({
+                              id: p.id,
+                              name: p.name,
+                              category: p.category,
+                            })
                           }
-                        }}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                        title="Delete Product"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                          className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                          title="Rename Product"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (confirm(`"${p.name}" ko delete karein?`)) {
+                              const res = StorageService.deleteProduct(p.id);
+                              if (res.success) {
+                                toast.success('Product deleted');
+                                reload();
+                              } else {
+                                toast.error(res.error || 'Cannot delete product');
+                              }
+                            }
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                          title="Delete Product"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -708,6 +711,22 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
                     >
                       <Camera className="w-3.5 h-3.5" />
                       <span>Scan</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handlePrintBarcodeTag(
+                          adjustmentTarget.product,
+                          adjustmentTarget.variant,
+                          editSellingPrice,
+                          editBarcode
+                        )
+                      }
+                      className="px-3 py-2 bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center space-x-1 shrink-0"
+                      title="Print Barcode Price Sticker"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Tag</span>
                     </button>
                   </div>
                 </div>
@@ -873,6 +892,89 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
                 </select>
               </div>
 
+              {/* Quick Batch Rate & Stock for All Sizes */}
+              <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-2xl space-y-2">
+                <div className="font-extrabold text-blue-900 text-[11px] uppercase">
+                  {language === 'hi'
+                    ? 'एक साथ सभी साइज़ का रेट व स्टॉक भरें (Easy Setup)'
+                    : 'Quick Set Same Rate & Stock for All Sizes'}
+                </div>
+                <div className="grid grid-cols-3 gap-2 items-end">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600">Rate (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={quickBatchRate}
+                      onChange={(e) => {
+                        setQuickBatchRate(e.target.value);
+                        const r = parseFloat(e.target.value) || 0;
+                        setNewProductVariants((prev) =>
+                          prev.map((v) => ({ ...v, sellingPrice: r, purchasePrice: Math.round(r * 0.6) }))
+                        );
+                      }}
+                      className="w-full px-2 py-1.5 text-sm font-black font-mono border border-blue-300 rounded-xl bg-white text-blue-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600">Qty Each</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={quickBatchQty}
+                      onChange={(e) => {
+                        setQuickBatchQty(e.target.value);
+                        const q = parseInt(e.target.value, 10) || 0;
+                        setNewProductVariants((prev) => prev.map((v) => ({ ...v, stock: q })));
+                      }}
+                      className="w-full px-2 py-1.5 text-sm font-black font-mono border border-blue-300 rounded-xl bg-white text-slate-900"
+                    />
+                  </div>
+                  <div className="flex flex-col space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const r = parseFloat(quickBatchRate) || 799;
+                        const q = parseInt(quickBatchQty, 10) || 5;
+                        setNewProductVariants(
+                          ['S', 'M', 'L', 'XL', 'XXL'].map((s) => ({
+                            size: s,
+                            color: 'Mix',
+                            purchasePrice: Math.round(r * 0.6),
+                            sellingPrice: r,
+                            stock: q,
+                            barcode: '',
+                          }))
+                        );
+                      }}
+                      className="text-[10px] font-bold py-1 px-2 rounded-lg bg-blue-600 text-white"
+                    >
+                      S-XXL Set
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const r = parseFloat(quickBatchRate) || 999;
+                        const q = parseInt(quickBatchQty, 10) || 5;
+                        setNewProductVariants(
+                          ['28', '30', '32', '34', '36'].map((s) => ({
+                            size: s,
+                            color: 'Blue',
+                            purchasePrice: Math.round(r * 0.6),
+                            sellingPrice: r,
+                            stock: q,
+                            barcode: '',
+                          }))
+                        );
+                      }}
+                      className="text-[10px] font-bold py-1 px-2 rounded-lg bg-slate-800 text-white"
+                    >
+                      28-36 Set
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               {/* Variants Section */}
               <div className="space-y-2 pt-2 border-t border-slate-200">
                 <div className="flex items-center justify-between flex-wrap gap-1.5">
@@ -1023,6 +1125,62 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
               </div>
             </form>
           </div>
+        </div>
+      )}
+
+      {/* Rename / Edit Product Meta Modal */}
+      {editingProductMeta && (
+        <div className="fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const existing = products.find((p) => p.id === editingProductMeta.id);
+              if (!existing || !editingProductMeta.name.trim()) return;
+              StorageService.saveProduct({
+                ...existing,
+                name: editingProductMeta.name.trim(),
+                category: editingProductMeta.category,
+                updatedAt: new Date().toISOString(),
+              });
+              reload();
+              setEditingProductMeta(null);
+              toast.success('Product updated!');
+            }}
+            className="bg-white rounded-2xl w-full max-w-sm p-4 space-y-3 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-black text-sm text-slate-900">Edit Product Name &amp; Category</h3>
+              <button type="button" onClick={() => setEditingProductMeta(null)} className="text-slate-400">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <input
+              type="text"
+              required
+              value={editingProductMeta.name}
+              onChange={(e) => setEditingProductMeta({ ...editingProductMeta, name: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl font-medium"
+            />
+            <select
+              value={editingProductMeta.category}
+              onChange={(e) =>
+                setEditingProductMeta({
+                  ...editingProductMeta,
+                  category: e.target.value as ClothingCategory,
+                })
+              }
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl font-medium"
+            >
+              {CLOTHING_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <button type="submit" className="w-full py-2.5 bg-blue-600 text-white font-bold text-sm rounded-xl">
+              Save Changes
+            </button>
+          </form>
         </div>
       )}
 

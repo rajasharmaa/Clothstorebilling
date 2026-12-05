@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StorageService } from '../../lib/storage';
 import { Product, Sale, Purchase, Expense, ReturnTransaction, ShopSettings, User } from '../../types';
 import {
@@ -15,6 +15,8 @@ import {
   Receipt,
   PlusCircle,
   FileSpreadsheet,
+  Share2,
+  Wallet,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -78,6 +80,46 @@ export const ShopDashboard: React.FC<ShopDashboardProps> = ({
     0
   );
   const todayGrossProfit = todayRevenue - todayCOGS;
+
+  // Day-Close / Galla Tally & Mode Breakdown
+  const [openingCash, setOpeningCash] = useState<number>(() => {
+    const saved = localStorage.getItem(`tara_pos_opening_cash_${todayStr}`);
+    return saved ? parseFloat(saved) || 0 : 0;
+  });
+  const todayCashSales = todaySales
+    .filter((s) => s.paymentMode === 'CASH')
+    .reduce((acc, s) => acc + s.amountReceived, 0) +
+    todaySales.reduce((acc, s) => acc + (s.splitDetails?.cash || 0), 0);
+  const todayUpiSales = todaySales
+    .filter((s) => s.paymentMode === 'UPI')
+    .reduce((acc, s) => acc + s.amountReceived, 0) +
+    todaySales.reduce((acc, s) => acc + (s.splitDetails?.upi || 0), 0);
+  const todayCardSales = todaySales
+    .filter((s) => s.paymentMode === 'CARD')
+    .reduce((acc, s) => acc + s.amountReceived, 0) +
+    todaySales.reduce((acc, s) => acc + (s.splitDetails?.card || 0), 0);
+  const todayExpensesTotal = expenses
+    .filter((e) => e.date.startsWith(todayStr))
+    .reduce((acc, e) => acc + e.amount, 0);
+  const expectedGallaCash = openingCash + todayCashSales - todayExpensesTotal;
+
+  const handleShareDailySummary = () => {
+    const msg =
+      `*${shopSettings.shopName} — Daily Report (${todayStr})*\n` +
+      `Bills: ${todayBillsCount} (${todayItemsCount} pcs)\n` +
+      `Total Sale: Rs. ${todayRevenue.toFixed(2)}\n` +
+      `Cash: Rs. ${todayCashSales.toFixed(2)} | UPI: Rs. ${todayUpiSales.toFixed(2)} | Card: Rs. ${todayCardSales.toFixed(2)}\n` +
+      `Pending Dues: Rs. ${todayDues.toFixed(2)}\n` +
+      `Expenses: Rs. ${todayExpensesTotal.toFixed(2)}\n` +
+      `Est. Profit: Rs. ${todayGrossProfit.toFixed(2)}\n` +
+      `*Expected Cash in Galla: Rs. ${expectedGallaCash.toFixed(2)}*`;
+    const phone = (shopSettings.phone || '').replace(/\D/g, '');
+    const waPhone = phone.length === 10 ? `91${phone}` : phone;
+    const url = waPhone
+      ? `https://api.whatsapp.com/send?phone=${waPhone}&text=${encodeURIComponent(msg)}`
+      : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+    window.open(url, '_blank');
+  };
 
   // Inventory Overview
   const totalVariants = products.reduce((acc, p) => acc + p.variants.length, 0);
@@ -246,6 +288,57 @@ export const ShopDashboard: React.FC<ShopDashboardProps> = ({
           )}
         </div>
       </div>
+
+      {/* Day-Close / Galla Tally & 1-Tap WhatsApp Owner Summary */}
+      {currentUser.role !== 'CASHIER' && (
+        <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center space-x-2">
+              <Wallet className="w-4 h-4 text-emerald-600" />
+              <h3 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
+                {language === 'hi' ? 'गल्ला मिलान (Day-Close Cash Tally)' : 'Day-Close Galla Tally'}
+              </h3>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+              <label className="inline-flex items-center space-x-1.5">
+                <span className="font-semibold">Opening Cash: ₹</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={openingCash || ''}
+                  onChange={(e) => {
+                    const val = Math.max(0, parseFloat(e.target.value) || 0);
+                    setOpeningCash(val);
+                    localStorage.setItem(`tara_pos_opening_cash_${todayStr}`, String(val));
+                  }}
+                  placeholder="0"
+                  className="w-20 px-2 py-0.5 border border-slate-300 rounded font-mono font-bold text-slate-900"
+                />
+              </label>
+              <span>+ Cash Sale: <strong className="font-mono text-emerald-700">₹{todayCashSales.toFixed(0)}</strong></span>
+              <span>- Expenses: <strong className="font-mono text-rose-600">₹{todayExpensesTotal.toFixed(0)}</strong></span>
+              <span>UPI: <strong className="font-mono text-blue-700">₹{todayUpiSales.toFixed(0)}</strong></span>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between lg:justify-end gap-3">
+            <div className="text-left lg:text-right">
+              <div className="text-[10px] font-bold text-slate-500 uppercase">Expected Galla Cash</div>
+              <div className="text-xl font-black font-mono text-emerald-700">
+                ₹{expectedGallaCash.toFixed(2)}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleShareDailySummary}
+              className="flex items-center space-x-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-sm active:scale-95 transition-all shrink-0"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>{language === 'hi' ? 'WhatsApp रिपोर्ट भेजें' : 'WhatsApp Summary'}</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* KPI Cards: Inventory Overview */}
       <div>

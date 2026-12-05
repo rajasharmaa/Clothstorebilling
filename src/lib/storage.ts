@@ -1202,6 +1202,7 @@ export const StorageService = {
       expenses: this.getExpenses(),
       users: this.getUsers(),
     };
+    localStorage.setItem('tara_pos_last_backup', String(Date.now()));
     return JSON.stringify(data, null, 2);
   },
 
