@@ -67,12 +67,12 @@ export function generateThermalReceiptHTML(
   paperWidth: '58mm' | '80mm' = '80mm'
 ): string {
   const is58 = paperWidth === '58mm';
-  // Physical printable area on thermal heads: 58mm roll has ~48mm printable head, 80mm has ~72mm
-  const printableWidth = is58 ? '48mm' : '72mm';
-  const baseFontSize = is58 ? '12px' : '13px';
-  const headingSize = is58 ? '16px' : '19px';
-  const smallFontSize = is58 ? '11px' : '11.5px';
-  const microFontSize = is58 ? '10.5px' : '11px';
+  // Physical printable area on thermal heads: 58mm roll (~218px max), 80mm roll (~72mm)
+  const printableWidth = is58 ? '58mm' : '72mm';
+  const baseFontSize = is58 ? '10px' : '13px';
+  const headingSize = is58 ? '13.5px' : '19px';
+  const smallFontSize = is58 ? '9.5px' : '11.5px';
+  const microFontSize = is58 ? '9px' : '11px';
 
   const dateObj = new Date(sale.date);
   const formattedDate = dateObj.toLocaleDateString('en-IN', {
@@ -86,30 +86,36 @@ export function generateThermalReceiptHTML(
     hour12: true,
   });
 
+  const fmtPct = (pct: number) =>
+    `${pct.toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1')}%`;
+
   const itemsHtml = sale.items
     .map((item, idx) => {
       const itemNet = item.finalAmount.toFixed(2);
-      const skuOrCode = item.sku ? `${item.sku} ` : '';
-      const sizeStr = item.size ? ` ${item.size}` : '';
+      const skuPrefix = item.sku ? `${item.sku} - ` : '';
+      const sizeStr = item.size ? ` (${item.size})` : '';
       const colorStr = item.color || 'Mix';
-      const disStr = item.discountAmount > 0 ? `-${item.discountAmount.toFixed(2)}` : '0.00';
+      const itemBase = item.rate * item.quantity;
+      const itemPct =
+        item.discountAmount > 0
+          ? item.discountPercent > 0
+            ? item.discountPercent
+            : itemBase > 0
+            ? (item.discountAmount / itemBase) * 100
+            : 0
+          : 0;
+      const disBadge = itemPct > 0 ? ` (-${fmtPct(itemPct)})` : '';
 
       return `
-      <tr style="border-bottom: 1px dashed #000;">
-        <td colspan="4" style="padding: 3px 0; vertical-align: top;">
-          <div style="display: flex; justify-content: space-between; font-weight: 700; color: #000; font-size: ${baseFontSize}; line-height: 1.3;">
-            <span style="word-break: break-word;">${idx + 1} ${skuOrCode}${item.productName || 'Item'}${sizeStr}</span>
-            <span style="font-family: monospace; white-space: nowrap; margin-left: 4px;">${itemNet}</span>
-          </div>
-          <div style="display: flex; justify-content: space-between; font-size: ${microFontSize}; color: #000; font-family: monospace; margin-top: 1px;">
-            <span>${colorStr}</span>
-            <span>Qty:${item.quantity}</span>
-            <span>Rate:${item.rate.toFixed(0)}</span>
-            <span>Dis:${disStr}</span>
-            <span style="font-weight: 700;">${itemNet}</span>
-          </div>
-        </td>
-      </tr>
+      <div style="border-bottom: 1px dashed #000; padding: 4px 0;">
+        <div style="font-weight: 800; color: #000; font-size: ${baseFontSize}; line-height: 1.3; word-break: break-word;">
+          ${idx + 1}. ${skuPrefix}${item.productName || 'Item'}${sizeStr}
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 4px; width: 100%; min-width: 0; font-size: ${microFontSize}; color: #000; margin-top: 2px;">
+          <span style="min-width: 0; overflow-wrap: break-word;">${colorStr} | <span class="num">${item.quantity} x ${item.rate.toFixed(2)}</span>${disBadge ? ` <strong class="num">${disBadge}</strong>` : ''}</span>
+          <span class="num" style="font-weight: 800; font-size: ${baseFontSize};">${itemNet}</span>
+        </div>
+      </div>
     `;
     })
     .join('');
@@ -121,6 +127,11 @@ export function generateThermalReceiptHTML(
       ? sale.roundOff
       : Math.round((sale.finalPayable - rawTotal + Number.EPSILON) * 100) / 100;
   const returnAmt = Math.max(0, sale.amountReceived - sale.finalPayable);
+  const discountPercent =
+    sale.totalOriginalAmount > 0
+      ? (sale.totalDiscount / sale.totalOriginalAmount) * 100
+      : 0;
+  const discountPctStr = fmtPct(discountPercent);
   const barcodeSvg = generateCode128SVG(sale.billNumber, is58 ? 32 : 38);
 
   return `
@@ -148,25 +159,90 @@ export function generateThermalReceiptHTML(
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       margin: 0 auto;
-      padding: ${is58 ? '4px 3px 20px 3px' : '6px 4px 28px 4px'};
+      padding: ${is58 ? '3mm 2.5mm 16px 2.5mm' : '6px 4px 28px 4px'};
       width: ${printableWidth};
-      max-width: ${printableWidth};
+      max-width: ${is58 ? '218px' : printableWidth};
       font-size: ${baseFontSize};
-      line-height: 1.35;
+      line-height: ${is58 ? '1.3' : '1.35'};
       color: #000;
       word-break: break-word;
       overflow-wrap: break-word;
+      overflow: hidden;
+    }
+    .thermal-58mm {
+      width: 100%;
+      box-sizing: border-box;
+      overflow: hidden;
+      font-size: 10px;
+      line-height: 1.3;
     }
     .text-center { text-align: center; }
     .text-right { text-align: right; }
     .bold { font-weight: 700; }
+    .num {
+      white-space: nowrap;
+      flex-shrink: 0;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .flex-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      width: 100%;
+      min-width: 0;
+      gap: 4px;
+    }
+    .flex-row > span:first-child {
+      min-width: 0;
+      overflow-wrap: break-word;
+    }
     .divider {
       border-top: 1px dashed #000;
-      margin: 6px 0;
+      width: 100%;
+      margin: ${is58 ? '4px 0' : '6px 0'};
     }
     .double-divider {
       border-top: 2px dashed #000;
-      margin: 6px 0;
+      width: 100%;
+      margin: ${is58 ? '4px 0' : '6px 0'};
+    }
+    .discount-banner {
+      background: #000;
+      color: #fff;
+      font-weight: ${is58 ? '700' : '800'};
+      padding: ${is58 ? '3px 5px' : '4px 6px'};
+      border-radius: 2px;
+      margin: 3px 0;
+      width: 100%;
+      box-sizing: border-box;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: nowrap;
+      gap: 4px;
+      font-size: ${is58 ? '10px' : '13px'};
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .discount-banner span {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .savings-strip {
+      border-top: 1px dashed #000;
+      border-bottom: 1px dashed #000;
+      padding: ${is58 ? '3px 2px' : '4px 2px'};
+      margin: ${is58 ? '4px 0' : '6px 0'};
+      width: 100%;
+      text-align: center;
+      font-weight: 800;
+      font-size: ${smallFontSize};
+      text-transform: uppercase;
+      letter-spacing: 0.2px;
+      color: #000;
+      white-space: nowrap;
     }
     table {
       width: 100%;
@@ -206,13 +282,13 @@ export function generateThermalReceiptHTML(
         width: ${printableWidth} !important;
         max-width: ${printableWidth} !important;
         margin: 0 auto !important;
-        padding: ${is58 ? '2mm 1mm 10mm 1mm' : '3mm 2mm 12mm 2mm'} !important;
+        padding: ${is58 ? '2mm 2mm 8mm 2mm' : '3mm 2mm 12mm 2mm'} !important;
         color: #000 !important;
       }
     }
   </style>
 </head>
-<body>
+<body class="${is58 ? 'thermal-58mm' : 'thermal-80mm'}">
   <div class="text-center">
     <div style="font-size: ${headingSize}; font-weight: 900; letter-spacing: 0.5px; text-transform: uppercase; color: #000; line-height: 1.25;">
       ${settings?.shopName || 'TARA COLLECTION'}
@@ -233,100 +309,105 @@ export function generateThermalReceiptHTML(
 
   <div class="divider"></div>
 
-  <table style="line-height: 1.35;">
-    <tr>
-      <td style="padding: 1px 0; font-size: ${smallFontSize}; vertical-align: top;"><strong>Memo #:</strong> <span style="font-family: monospace; font-weight: 700;">${sale.billNumber}</span></td>
-      <td class="text-right" style="padding: 1px 0; font-size: ${smallFontSize}; vertical-align: top; white-space: nowrap;"><strong>Date:</strong> ${formattedDate}</td>
-    </tr>
-    <tr>
-      <td style="padding: 1px 0; font-size: ${smallFontSize}; vertical-align: top;"><strong>Cashier:</strong> ${sale.cashierName}</td>
-      <td class="text-right" style="padding: 1px 0; font-size: ${smallFontSize}; vertical-align: top; white-space: nowrap;"><strong>Time:</strong> ${formattedTime}</td>
-    </tr>
+  <div style="line-height: 1.35; font-size: ${smallFontSize};">
+    ${
+      is58
+        ? `
+    <div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><strong>Memo #:</strong> <span class="num" style="font-weight: 800;">${sale.billNumber}</span></div>
+    <div class="flex-row">
+      <span class="num">${formattedDate}</span>
+      <span class="num">${formattedTime}</span>
+    </div>
+    <div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><strong>Cashier:</strong> ${sale.cashierName.replace(/\s*\(Cashier\)\s*/i, '').trim()}</div>
+    `
+        : `
+    <div class="flex-row">
+      <span><strong>Memo #:</strong> <span class="num" style="font-weight: 800;">${sale.billNumber}</span></span>
+      <span class="num"><strong>Date:</strong> ${formattedDate}</span>
+    </div>
+    <div class="flex-row">
+      <span style="white-space: nowrap;"><strong>Cashier:</strong> ${sale.cashierName}</span>
+      <span class="num"><strong>Time:</strong> ${formattedTime}</span>
+    </div>
+    `
+    }
     ${sale.customerName || sale.customerMobile
-      ? `
-    <tr>
-      <td colspan="2" style="padding: 2px 0; font-size: ${smallFontSize}; vertical-align: top; word-break: break-word;">
-        <strong>Customer:</strong> ${sale.customerName || 'Walk-in'} 
-        ${sale.customerMobile ? `(${sale.customerMobile})` : ''}
-      </td>
-    </tr>`
+      ? `<div style="margin-top: 2px; word-break: break-word;"><strong>Customer:</strong> ${sale.customerName || 'Walk-in'}${sale.customerMobile ? ` (<span class="num">${sale.customerMobile}</span>)` : ''}</div>`
       : ''
     }
-  </table>
+  </div>
 
   <div class="divider"></div>
 
-  <table>
-    <thead>
-      <tr>
-        <th style="text-align: left;">SN &nbsp; Item</th>
-        <th style="text-align: center;">Qty</th>
-        <th style="text-align: center;">Rate / Dis</th>
-        <th style="text-align: right;">Net</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${itemsHtml}
-    </tbody>
-  </table>
+  <div class="flex-row" style="font-weight: 800; font-size: ${smallFontSize}; text-transform: uppercase; border-bottom: 1px dashed #000; padding-bottom: 3px;">
+    <span>SN &nbsp; Item &amp; Details</span>
+    <span class="num">Net</span>
+  </div>
+  <div>
+    ${itemsHtml}
+  </div>
 
-  <table style="line-height: 1.45; font-size: ${baseFontSize}; margin-top: 4px;">
-    <tr>
-      <td style="color: #000; font-weight: 600;">Total Qty :</td>
-      <td class="text-right" style="font-family: monospace; font-weight: 700;">${totalQty.toFixed(2)}</td>
-    </tr>
-    <tr>
-      <td style="color: #000; font-weight: 600;">Amount :</td>
-      <td class="text-right" style="font-family: monospace; font-weight: 700; white-space: nowrap;">${sale.totalOriginalAmount.toFixed(2)}</td>
-    </tr>
+  <div style="line-height: 1.5; font-size: ${baseFontSize}; margin-top: 5px;">
+    <div class="flex-row">
+      <span style="font-weight: 600;">Total Qty :</span>
+      <span class="num" style="font-weight: 700;">${totalQty.toFixed(2)}</span>
+    </div>
+    <div class="flex-row">
+      <span style="font-weight: 600;">Amount :</span>
+      <span class="num" style="font-weight: 700;">₹${sale.totalOriginalAmount.toFixed(2)}</span>
+    </div>
     ${sale.totalDiscount > 0
       ? `
-    <tr style="color: #000; font-weight: 900; font-size: ${is58 ? '13.5px' : '15px'};">
-      <td>Discount :</td>
-      <td class="text-right" style="font-family: monospace; white-space: nowrap;">${sale.totalDiscount.toFixed(2)}</td>
-    </tr>`
+    <div class="discount-banner">
+      <span>${is58 ? `DISC (${discountPctStr} OFF)` : `DISCOUNT (${discountPctStr} OFF)`}</span>
+      <span class="num">-₹${sale.totalDiscount.toFixed(2)}</span>
+    </div>`
       : ''
     }
     ${Math.abs(roundOff) > 0.001
       ? `
-    <tr>
-      <td style="color: #000; font-weight: 600;">Total Amount :</td>
-      <td class="text-right" style="font-family: monospace; font-weight: 700;">${rawTotal.toFixed(2)}</td>
-    </tr>
-    <tr>
-      <td style="color: #000; font-weight: 600;">Round Off :</td>
-      <td class="text-right" style="font-family: monospace; font-weight: 700;">${roundOff > 0 ? '+' : ''}${roundOff.toFixed(2)}</td>
-    </tr>`
+    <div class="flex-row">
+      <span style="font-weight: 600;">Total Amount :</span>
+      <span class="num" style="font-weight: 700;">₹${rawTotal.toFixed(2)}</span>
+    </div>
+    <div class="flex-row">
+      <span style="font-weight: 600;">Round Off :</span>
+      <span class="num" style="font-weight: 700;">${roundOff > 0 ? '+' : ''}₹${roundOff.toFixed(2)}</span>
+    </div>`
       : ''
     }
-  </table>
+  </div>
 
   <div class="double-divider"></div>
 
-  <table>
-    <tr style="font-size: ${is58 ? '15px' : '17px'}; font-weight: 900; color: #000;">
-      <td>Net Amount :</td>
-      <td class="text-right" style="font-family: monospace; white-space: nowrap;">₹${sale.finalPayable.toFixed(2)}</td>
-    </tr>
-  </table>
+  <div class="flex-row" style="font-size: ${is58 ? '12.5px' : '17px'}; font-weight: 900; color: #000;">
+    <span>Net Amount :</span>
+    <span class="num">₹${sale.finalPayable.toFixed(2)}</span>
+  </div>
 
-  <table style="line-height: 1.4; font-size: ${smallFontSize}; margin-top: 4px;">
-    <tr>
-      <td style="color: #000; font-weight: 600;">Received Amt :</td>
-      <td class="text-right" style="font-family: monospace; font-weight: 700;">${sale.amountReceived.toFixed(2)}</td>
-    </tr>
-    <tr>
-      <td style="color: #000; font-weight: 600;">Return Amt :</td>
-      <td class="text-right" style="font-family: monospace; font-weight: 700;">${returnAmt.toFixed(2)}</td>
-    </tr>
-    <tr>
-      <td colspan="2" style="color: #000; font-weight: 700; padding-top: 2px;">${sale.paymentMode}-${sale.finalPayable.toFixed(2)}</td>
-    </tr>
-    <tr>
-      <td style="color: #000; font-weight: 700;">Due : ${sale.balanceDue.toFixed(2)}</td>
-      <td class="text-right" style="font-weight: 700;">${sale.balanceDue <= 0 ? 'PAID' : 'DUE'}</td>
-    </tr>
-  </table>
+  ${sale.totalDiscount > 0
+    ? `
+  <div class="savings-strip">
+    &#9733; ${is58 ? `SAVED ₹${sale.totalDiscount.toFixed(2)} (${discountPctStr})` : `YOU SAVED ₹${sale.totalDiscount.toFixed(2)} (${discountPctStr})`} &#9733;
+  </div>`
+    : ''
+  }
+
+  <div style="line-height: 1.45; font-size: ${smallFontSize}; margin-top: 4px;">
+    <div class="flex-row">
+      <span style="font-weight: 600;">Received Amt :</span>
+      <span class="num" style="font-weight: 700;">₹${sale.amountReceived.toFixed(2)}</span>
+    </div>
+    <div class="flex-row">
+      <span style="font-weight: 600;">Return Amt :</span>
+      <span class="num" style="font-weight: 700;">₹${returnAmt.toFixed(2)}</span>
+    </div>
+    <div style="font-weight: 700; padding-top: 2px;">${sale.paymentMode} - <span class="num">₹${sale.finalPayable.toFixed(2)}</span></div>
+    <div class="flex-row" style="font-weight: 700;">
+      <span>Due : <span class="num">₹${sale.balanceDue.toFixed(2)}</span></span>
+      <span>${sale.balanceDue <= 0 ? 'PAID' : 'DUE'}</span>
+    </div>
+  </div>
 
   <div style="border: 1px solid #000; height: 28px; margin: 8px 0 6px;"></div>
 
