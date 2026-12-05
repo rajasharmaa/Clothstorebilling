@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { StorageService } from '../lib/storage';
-import { User, ShopSettings } from '../types';
+import { User, ShopSettings, canAccessTab } from '../types';
 import { Sidebar, ActiveTab } from '../components/layout/Sidebar';
 import { Header } from '../components/layout/Header';
 import { UserSwitchModal } from '../components/layout/UserSwitchModal';
@@ -49,6 +49,14 @@ export default function Index() {
   const [currentUser, setCurrentUser] = useState<User>(StorageService.getCurrentUser());
   const [shopSettings, setShopSettings] = useState<ShopSettings>(StorageService.getSettings());
   const [isUserSwitchOpen, setIsUserSwitchOpen] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+
+  const handleUserChanged = (u: User) => {
+    setCurrentUser(u);
+    setIsAuthenticated(true);
+    if (!canAccessTab(u.role, activeTab)) setActiveTab('billing');
+    if (!canAccessTab(u.role, mobileTab)) setMobileTab('billing');
+  };
 
   // Keep settings synced
   const handleSettingsUpdated = (newSettings: ShopSettings) => {
@@ -114,14 +122,16 @@ export default function Index() {
           activeTab={mobileTab}
           setActiveTab={setMobileTab}
           cartCount={cartCount}
+          userRole={currentUser.role}
         />
 
-        {/* PIN & Role Authentication Switch Modal */}
+        {/* PIN & Role Authentication Switch / Lock Modal */}
         <UserSwitchModal
-          isOpen={isUserSwitchOpen}
+          isOpen={!isAuthenticated || isUserSwitchOpen}
           onClose={() => setIsUserSwitchOpen(false)}
           currentUser={currentUser}
-          onUserChanged={(u) => setCurrentUser(u)}
+          onUserChanged={handleUserChanged}
+          lockMode={!isAuthenticated}
         />
       </div>
     );
@@ -137,6 +147,7 @@ export default function Index() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         shopName={shopSettings.shopName}
+        userRole={currentUser.role}
       />
 
       {/* Main App Column */}
@@ -209,12 +220,13 @@ export default function Index() {
         </main>
       </div>
 
-      {/* PIN & Role Authentication Switch Modal */}
+      {/* PIN & Role Authentication Switch / Lock Modal */}
       <UserSwitchModal
-        isOpen={isUserSwitchOpen}
+        isOpen={!isAuthenticated || isUserSwitchOpen}
         onClose={() => setIsUserSwitchOpen(false)}
         currentUser={currentUser}
-        onUserChanged={(u) => setCurrentUser(u)}
+        onUserChanged={handleUserChanged}
+        lockMode={!isAuthenticated}
       />
     </div>
   );

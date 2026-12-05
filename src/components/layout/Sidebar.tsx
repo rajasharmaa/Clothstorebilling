@@ -17,6 +17,7 @@ import {
   Shirt,
 } from 'lucide-react';
 import { useLanguage } from '../../lib/i18n';
+import { UserRole, canAccessTab } from '../../types';
 
 export type ActiveTab =
   | 'dashboard'
@@ -44,9 +45,10 @@ interface SidebarProps {
   activeTab: ActiveTab;
   setActiveTab: (tab: ActiveTab) => void;
   shopName: string;
+  userRole: UserRole;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, shopName }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, shopName, userRole }) => {
   const { tr, language } = useLanguage();
 
   const navItems: NavItem[] = [
@@ -89,7 +91,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, shopN
 
       {/* Navigation Links */}
       <nav className="flex-1 overflow-y-auto p-3 space-y-1.5 scrollbar-thin">
-        {navItems.map((item) => {
+        {navItems.filter((item) => canAccessTab(userRole, item.id)).map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
 

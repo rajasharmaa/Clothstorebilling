@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { User, ShopSettings } from '../../types';
+import { User, ShopSettings, canAccessTab } from '../../types';
 import {
   LayoutDashboard,
   Truck,
@@ -295,7 +295,7 @@ export const MobileMoreMenu: React.FC<MobileMoreMenuProps> = ({
 
       {/* 2-Column Touch Grid */}
       <div className="grid grid-cols-2 gap-3 mb-6">
-        {menuItems.map((item) => {
+        {menuItems.filter((item) => canAccessTab(currentUser.role, item.id)).map((item) => {
           const Icon = item.icon;
           return (
             <button
@@ -322,7 +322,8 @@ export const MobileMoreMenu: React.FC<MobileMoreMenuProps> = ({
         })}
       </div>
 
-      {/* Quick Data Backup & Restore Card */}
+      {/* Quick Data Backup & Restore Card (Admin Only) */}
+      {currentUser.role === 'ADMIN' && (
       <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs mb-4">
         <div className="flex items-center space-x-2 mb-2.5">
           <Database className="w-4 h-4 text-blue-600" />
@@ -368,6 +369,7 @@ export const MobileMoreMenu: React.FC<MobileMoreMenuProps> = ({
           {language === 'hi' ? 'डेमो डेटा हटाएं (Start Fresh)' : 'Clear Demo Data (Start Fresh)'}
         </button>
       </div>
+      )}
 
       {/* Shop Info Footer Card */}
       <div className="bg-slate-200/70 rounded-2xl p-4 text-center border border-slate-300/60">

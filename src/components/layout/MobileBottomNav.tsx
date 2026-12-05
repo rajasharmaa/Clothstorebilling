@@ -1,6 +1,7 @@
 import React from 'react';
 import { ShoppingBag, Layers, Receipt, MoreHorizontal } from 'lucide-react';
 import { useLanguage } from '../../lib/i18n';
+import { UserRole, canAccessTab } from '../../types';
 
 export type MobileTab = 'billing' | 'stock' | 'bills' | 'more';
 
@@ -8,12 +9,14 @@ interface MobileBottomNavProps {
   activeTab: MobileTab;
   setActiveTab: (tab: MobileTab) => void;
   cartCount: number;
+  userRole: UserRole;
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   activeTab,
   setActiveTab,
   cartCount,
+  userRole,
 }) => {
   const { t } = useLanguage();
 
@@ -41,10 +44,12 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     },
   ];
 
+  const visibleTabs = tabs.filter((tab) => canAccessTab(userRole, tab.id));
+
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200 shadow-2xl safe-area-pb select-none">
-      <div className="max-w-md mx-auto grid grid-cols-4 h-16">
-        {tabs.map((tab) => {
+      <div className={`max-w-md mx-auto grid ${visibleTabs.length === 3 ? 'grid-cols-3' : 'grid-cols-4'} h-16`}>
+        {visibleTabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
 

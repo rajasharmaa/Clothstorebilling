@@ -619,6 +619,7 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
       billDiscountAmount: billSummary.billDiscountAmount,
       totalDiscount: billSummary.totalDiscount,
       effectiveDiscountPercent: billSummary.effectiveDiscountPercent,
+      roundOff: billSummary.roundOff,
       finalPayable: billSummary.finalPayable,
       amountReceived: amountReceived,
       balanceDue: balanceDue,

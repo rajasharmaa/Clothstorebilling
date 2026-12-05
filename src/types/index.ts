@@ -132,6 +132,7 @@ export interface Sale {
   billDiscountAmount: number;
   totalDiscount: number;
   effectiveDiscountPercent: number;
+  roundOff?: number;
   finalPayable: number;
   amountReceived: number;
   balanceDue: number;
@@ -316,4 +317,12 @@ export interface User {
   role: UserRole;
   pin: string; // 4-digit PIN for quick access
   active: boolean;
+}
+
+const CASHIER_TABS = new Set(['billing', 'sales', 'bills', 'customers', 'returns', 'more']);
+
+export function canAccessTab(role: UserRole, tab: string): boolean {
+  if (role === 'ADMIN') return true;
+  if (role === 'MANAGER') return tab !== 'settings';
+  return CASHIER_TABS.has(tab);
 }

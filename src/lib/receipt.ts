@@ -1,5 +1,55 @@
 import { Sale, ShopSettings } from '../types';
 
+// Standard ISO/IEC 15417 Code 128 bar/space width patterns (0..106)
+const CODE128_PATTERNS = [
+  '212222', '222122', '222221', '121223', '121322', '131222', '122213', '122312', '132212', '221213',
+  '221312', '231212', '112232', '122132', '122231', '113222', '123122', '123221', '223211', '221132',
+  '221231', '213212', '223112', '312131', '311222', '321122', '321221', '312212', '322112', '322211',
+  '212123', '212321', '232121', '111323', '131123', '131321', '112313', '132113', '132311', '211313',
+  '231113', '231311', '112133', '112331', '132131', '113123', '113321', '133121', '313121', '211331',
+  '231131', '213113', '213311', '213131', '311123', '311321', '331121', '312113', '312311', '332111',
+  '314111', '221411', '431111', '111224', '111422', '121124', '121421', '141122', '141221', '112214',
+  '112412', '122114', '122411', '142112', '142211', '241211', '221114', '413111', '241112', '134111',
+  '111242', '121142', '121241', '114212', '124112', '124211', '411212', '421112', '421211', '212141',
+  '214121', '412121', '111143', '111341', '131141', '114113', '114311', '411113', '411311', '113141',
+  '114131', '311141', '411131', '211412', '211214', '211232', '2331112',
+];
+
+export function encodeCode128Bars(text: string): number[] {
+  const clean = (text || '0000').replace(/[^\x20-\x7E]/g, '');
+  const codes: number[] = [104]; // Start Code B
+  let checksum = 104;
+  for (let i = 0; i < clean.length; i++) {
+    const val = clean.charCodeAt(i) - 32;
+    codes.push(val);
+    checksum += val * (i + 1);
+  }
+  codes.push(checksum % 103);
+  codes.push(106); // Stop
+  const widths: number[] = [];
+  for (const c of codes) {
+    const pat = CODE128_PATTERNS[c] || CODE128_PATTERNS[0];
+    for (let j = 0; j < pat.length; j++) {
+      widths.push(Number(pat[j]));
+    }
+  }
+  return widths;
+}
+
+export function generateCode128SVG(text: string, height = 38): string {
+  const bars = encodeCode128Bars(text);
+  const totalUnits = bars.reduce((a, b) => a + b, 0);
+  let x = 0;
+  let rects = '';
+  bars.forEach((w, i) => {
+    if (i % 2 === 0) {
+      rects += `<rect x="${x}" y="0" width="${w}" height="${height}" fill="#000"/>`;
+    }
+    x += w;
+  });
+  return `<svg viewBox="0 0 ${totalUnits} ${height}" width="100%" height="${height}" preserveAspectRatio="none" style="display:block;max-width:220px;margin:0 auto;">${rects}</svg>`;
+}
+
 export function formatINR(amount: number): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
@@ -38,27 +88,40 @@ export function generateThermalReceiptHTML(
 
   const itemsHtml = sale.items
     .map((item, idx) => {
-      const itemOriginalTotal = (item.rate * item.quantity).toFixed(2);
-      const variantDetails = [item.size ? `Size: ${item.size}` : '', item.color ? `Color: ${item.color}` : '']
-        .filter(Boolean)
-        .join(' | ');
+      const itemNet = item.finalAmount.toFixed(2);
+      const skuOrCode = item.sku ? `${item.sku} ` : '';
+      const sizeStr = item.size ? ` ${item.size}` : '';
+      const colorStr = item.color || 'Mix';
+      const disStr = item.discountAmount > 0 ? `-${item.discountAmount.toFixed(2)}` : '0.00';
 
       return `
       <tr style="border-bottom: 1px dashed #000;">
-        <td style="padding: 4px 0; vertical-align: top; word-break: break-word; overflow-wrap: break-word;">
-          <div style="font-weight: 700; color: #000; font-size: ${baseFontSize}; line-height: 1.35;">${idx + 1}. ${item.productName || 'Item'}</div>
-          ${
-            variantDetails
-              ? `<div style="font-size: ${smallFontSize}; font-weight: 600; color: #000; margin-top: 1px; line-height: 1.3;">${variantDetails}</div>`
-              : ''
-          }
+        <td colspan="4" style="padding: 3px 0; vertical-align: top;">
+          <div style="display: flex; justify-content: space-between; font-weight: 700; color: #000; font-size: ${baseFontSize}; line-height: 1.3;">
+            <span style="word-break: break-word;">${idx + 1} ${skuOrCode}${item.productName || 'Item'}${sizeStr}</span>
+            <span style="font-family: monospace; white-space: nowrap; margin-left: 4px;">${itemNet}</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; font-size: ${microFontSize}; color: #000; font-family: monospace; margin-top: 1px;">
+            <span>${colorStr}</span>
+            <span>Qty:${item.quantity}</span>
+            <span>Rate:${item.rate.toFixed(0)}</span>
+            <span>Dis:${disStr}</span>
+            <span style="font-weight: 700;">${itemNet}</span>
+          </div>
         </td>
-        <td style="padding: 4px 2px; text-align: center; vertical-align: top; font-weight: 700; color: #000; font-size: ${baseFontSize}; white-space: nowrap;">${item.quantity}</td>
-        <td style="padding: 4px 0; text-align: right; vertical-align: top; font-weight: 700; color: #000; font-size: ${baseFontSize}; font-family: monospace; white-space: nowrap;">₹${itemOriginalTotal}</td>
       </tr>
     `;
     })
     .join('');
+
+  const totalQty = sale.items.reduce((sum, i) => sum + i.quantity, 0);
+  const rawTotal = Math.max(0, sale.totalOriginalAmount - sale.totalDiscount);
+  const roundOff =
+    typeof sale.roundOff === 'number'
+      ? sale.roundOff
+      : Math.round((sale.finalPayable - rawTotal + Number.EPSILON) * 100) / 100;
+  const returnAmt = Math.max(0, sale.amountReceived - sale.finalPayable);
+  const barcodeSvg = generateCode128SVG(sale.billNumber, is58 ? 32 : 38);
 
   return `
 <!DOCTYPE html>
@@ -179,16 +242,15 @@ export function generateThermalReceiptHTML(
       <td style="padding: 1px 0; font-size: ${smallFontSize}; vertical-align: top;"><strong>Cashier:</strong> ${sale.cashierName}</td>
       <td class="text-right" style="padding: 1px 0; font-size: ${smallFontSize}; vertical-align: top; white-space: nowrap;"><strong>Time:</strong> ${formattedTime}</td>
     </tr>
-    ${
-      sale.customerName || sale.customerMobile
-        ? `
+    ${sale.customerName || sale.customerMobile
+      ? `
     <tr>
       <td colspan="2" style="padding: 2px 0; font-size: ${smallFontSize}; vertical-align: top; word-break: break-word;">
         <strong>Customer:</strong> ${sale.customerName || 'Walk-in'} 
         ${sale.customerMobile ? `(${sale.customerMobile})` : ''}
       </td>
     </tr>`
-        : ''
+      : ''
     }
   </table>
 
@@ -197,9 +259,10 @@ export function generateThermalReceiptHTML(
   <table>
     <thead>
       <tr>
-        <th style="text-align: left; width: 56%;">Item</th>
-        <th style="text-align: center; width: 14%;">Qty</th>
-        <th style="text-align: right; width: 30%;">Total</th>
+        <th style="text-align: left;">SN &nbsp; Item</th>
+        <th style="text-align: center;">Qty</th>
+        <th style="text-align: center;">Rate / Dis</th>
+        <th style="text-align: right;">Net</th>
       </tr>
     </thead>
     <tbody>
@@ -207,78 +270,78 @@ export function generateThermalReceiptHTML(
     </tbody>
   </table>
 
-  <div class="divider"></div>
-
-  <table style="line-height: 1.4; font-size: ${baseFontSize};">
+  <table style="line-height: 1.45; font-size: ${baseFontSize}; margin-top: 4px;">
     <tr>
-      <td style="color: #000; font-weight: 600;">Subtotal:</td>
-      <td class="text-right" style="font-family: monospace; font-weight: 700; white-space: nowrap;">₹${sale.totalOriginalAmount.toFixed(2)}</td>
+      <td style="color: #000; font-weight: 600;">Total Qty :</td>
+      <td class="text-right" style="font-family: monospace; font-weight: 700;">${totalQty.toFixed(2)}</td>
     </tr>
-    ${
-      sale.totalDiscount > 0
-        ? `
-    <tr style="color: #000; font-weight: 700;">
-      <td>Total Discount:</td>
-      <td class="text-right" style="font-family: monospace; font-weight: 700; white-space: nowrap;">-₹${sale.totalDiscount.toFixed(2)}</td>
+    <tr>
+      <td style="color: #000; font-weight: 600;">Amount :</td>
+      <td class="text-right" style="font-family: monospace; font-weight: 700; white-space: nowrap;">${sale.totalOriginalAmount.toFixed(2)}</td>
+    </tr>
+    ${sale.totalDiscount > 0
+      ? `
+    <tr style="color: #000; font-weight: 900; font-size: ${is58 ? '13.5px' : '15px'};">
+      <td>Discount :</td>
+      <td class="text-right" style="font-family: monospace; white-space: nowrap;">${sale.totalDiscount.toFixed(2)}</td>
     </tr>`
-        : ''
+      : ''
+    }
+    ${Math.abs(roundOff) > 0.001
+      ? `
+    <tr>
+      <td style="color: #000; font-weight: 600;">Total Amount :</td>
+      <td class="text-right" style="font-family: monospace; font-weight: 700;">${rawTotal.toFixed(2)}</td>
+    </tr>
+    <tr>
+      <td style="color: #000; font-weight: 600;">Round Off :</td>
+      <td class="text-right" style="font-family: monospace; font-weight: 700;">${roundOff > 0 ? '+' : ''}${roundOff.toFixed(2)}</td>
+    </tr>`
+      : ''
     }
   </table>
 
   <div class="double-divider"></div>
 
   <table>
-    <tr style="font-size: ${is58 ? '14px' : '16px'}; font-weight: 900; color: #000;">
-      <td>GRAND TOTAL:</td>
+    <tr style="font-size: ${is58 ? '15px' : '17px'}; font-weight: 900; color: #000;">
+      <td>Net Amount :</td>
       <td class="text-right" style="font-family: monospace; white-space: nowrap;">₹${sale.finalPayable.toFixed(2)}</td>
     </tr>
   </table>
 
-  ${
-    sale.totalDiscount > 0
-      ? `
-  <div class="savings-box">
-    *** YOU SAVED ₹${sale.totalDiscount.toFixed(2)}! ***
-  </div>`
-      : ''
-  }
-
-  <div class="divider"></div>
-
-  <table style="line-height: 1.4; font-size: ${baseFontSize};">
+  <table style="line-height: 1.4; font-size: ${smallFontSize}; margin-top: 4px;">
     <tr>
-      <td style="color: #000; font-weight: 600;">Payment Mode:</td>
-      <td class="text-right" style="font-weight: 700; white-space: nowrap;">${sale.paymentMode}</td>
+      <td style="color: #000; font-weight: 600;">Received Amt :</td>
+      <td class="text-right" style="font-family: monospace; font-weight: 700;">${sale.amountReceived.toFixed(2)}</td>
     </tr>
     <tr>
-      <td style="color: #000; font-weight: 600;">Amount Paid:</td>
-      <td class="text-right" style="font-family: monospace; font-weight: 700; white-space: nowrap;">₹${sale.amountReceived.toFixed(2)}</td>
+      <td style="color: #000; font-weight: 600;">Return Amt :</td>
+      <td class="text-right" style="font-family: monospace; font-weight: 700;">${returnAmt.toFixed(2)}</td>
     </tr>
-    ${
-      sale.balanceDue > 0
-        ? `
-    <tr style="font-weight: 700; color: #000;">
-      <td>Balance Due:</td>
-      <td class="text-right" style="font-family: monospace; white-space: nowrap;">₹${sale.balanceDue.toFixed(2)}</td>
-    </tr>`
-        : `
     <tr>
-      <td style="color: #000; font-weight: 600;">Balance Due:</td>
-      <td class="text-right" style="font-family: monospace; font-weight: 700; white-space: nowrap;">₹0.00</td>
-    </tr>`
-    }
+      <td colspan="2" style="color: #000; font-weight: 700; padding-top: 2px;">${sale.paymentMode}-${sale.finalPayable.toFixed(2)}</td>
+    </tr>
+    <tr>
+      <td style="color: #000; font-weight: 700;">Due : ${sale.balanceDue.toFixed(2)}</td>
+      <td class="text-right" style="font-weight: 700;">${sale.balanceDue <= 0 ? 'PAID' : 'DUE'}</td>
+    </tr>
   </table>
 
-  <div class="double-divider"></div>
+  <div style="border: 1px solid #000; height: 28px; margin: 8px 0 6px;"></div>
 
-  <div class="text-center footer-box">
-    <div style="font-weight: 700; font-size: ${smallFontSize}; color: #000;">${settings?.receiptFooter || 'Thank you! Visit again.'}</div>
-    ${
-      settings?.exchangePolicy
-        ? `<div style="margin-top: 4px; font-size: ${microFontSize}; font-weight: 600; color: #000; line-height: 1.35;">${settings.exchangePolicy}</div>`
+  <div class="text-center" style="margin: 6px 0;">
+    ${barcodeSvg}
+    <div style="font-family: monospace; font-size: ${smallFontSize}; font-weight: 700; letter-spacing: 1px; margin-top: 2px;">${sale.billNumber}</div>
+  </div>
+
+  <div class="footer-box" style="text-align: left;">
+    <div style="font-weight: 800; font-size: ${smallFontSize}; color: #000; margin-bottom: 2px;">Terms &amp; Conditions</div>
+    ${settings?.exchangePolicy
+        ? `<div style="font-size: ${microFontSize}; font-weight: 600; color: #000; line-height: 1.35;">${settings.exchangePolicy}</div>`
         : ''
     }
-    <div style="margin-top: 6px; font-size: ${microFontSize}; font-weight: 600; color: #000;">Generated via TARA POS System</div>
+    <div class="text-center" style="margin-top: 6px; font-weight: 800; font-size: ${smallFontSize}; color: #000;">|| Thank You Visit Again ||</div>
   </div>
 </body>
 </html>
@@ -298,32 +361,44 @@ export function generateA4ReceiptHTML(sale: Sale, settings: ShopSettings): strin
     hour12: true,
   });
 
+  const payStatus =
+    sale.balanceDue <= 0 ? 'PAID' : sale.amountReceived > 0 ? 'PARTIAL' : 'PENDING';
+
+  const billBase = Math.max(0, sale.totalOriginalAmount - sale.totalItemDiscount);
+  const billDiscPct =
+    sale.billDiscountType === 'PERCENT' && sale.billDiscountPercent > 0
+      ? sale.billDiscountPercent
+      : billBase > 0
+        ? (sale.billDiscountAmount / billBase) * 100
+        : 0;
+  const cleanPct = (n: number) => `${n.toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1')}%`;
+
   const rows = sale.items
-    .map(
-      (item, idx) => `
-    <tr style="border-bottom: 1px solid #e5e7eb;">
-      <td style="padding: 10px; text-align: center;">${idx + 1}</td>
-      <td style="padding: 10px;">
-        <div style="font-weight: 600; color: #111827;">${item.productName}</div>
-        <div style="font-size: 12px; color: #6b7280;">Category: ${item.category}</div>
-      </td>
-      <td style="padding: 10px; text-align: center;">${item.size}</td>
-      <td style="padding: 10px; text-align: center;">${item.color}</td>
-      <td style="padding: 10px; text-align: center; font-weight: 600;">${item.quantity}</td>
-      <td style="padding: 10px; text-align: right;">₹${item.rate.toFixed(2)}</td>
-      <td style="padding: 10px; text-align: right; color: #047857;">
-        ${
-          item.discountAmount > 0
-            ? `-₹${item.discountAmount.toFixed(2)}`
-            : '-'
+    .map((item, idx) => {
+      const lineBase = item.rate * item.quantity;
+      const itemPct =
+        item.discountPercent > 0
+          ? item.discountPercent
+          : lineBase > 0
+            ? (item.discountAmount / lineBase) * 100
+            : 0;
+      return `
+    <tr style="border-bottom: 1px solid #e2e8f0;">
+      <td style="padding: 10px 8px; vertical-align: top;">
+        <div style="font-weight: 700; color: #0f172a; word-break: break-word;">${idx + 1}. ${item.productName}</div>
+        <div style="font-size: 12px; color: #475569; margin-top: 2px;">Size: ${item.size} &nbsp;|&nbsp; Colour: ${item.color}</div>
+        ${item.discountAmount > 0
+          ? `<div style="font-size: 11.5px; font-weight: 700; color: #15803d; margin-top: 2px;">Discount: ${cleanPct(itemPct)} (-₹${item.discountAmount.toFixed(2)})</div>`
+          : ''
         }
       </td>
-      <td style="padding: 10px; text-align: right; font-weight: 700; color: #111827;">
+      <td style="padding: 10px 8px; text-align: center; vertical-align: top; font-weight: 700;">${item.quantity}</td>
+      <td style="padding: 10px 8px; text-align: right; vertical-align: top;">₹${item.rate.toFixed(2)}</td>
+      <td style="padding: 10px 8px; text-align: right; vertical-align: top; font-weight: 700; color: #0f172a;">
         ₹${item.finalAmount.toFixed(2)}
       </td>
-    </tr>
-  `
-    )
+    </tr>`;
+    })
     .join('');
 
   return `
@@ -331,100 +406,62 @@ export function generateA4ReceiptHTML(sale: Sale, settings: ShopSettings): strin
 <html>
 <head>
   <meta charset="utf-8">
-  <title>Cash Memo - ${sale.billNumber}</title>
+  <title>Retail Cash Memo - ${sale.billNumber}</title>
   <style>
-    @page { size: A4 portrait; margin: 15mm; }
+    @page { size: A4 portrait; margin: 14mm; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
       margin: 0;
-      color: #1f2937;
+      padding: 20px;
+      color: #0f172a;
       background: #fff;
-      font-size: 14px;
-      line-height: 1.5;
-    }
-    .header-box {
-      display: flex;
-      justify-content: space-between;
-      border-bottom: 2px solid #2563eb;
-      padding-bottom: 15px;
-      margin-bottom: 20px;
-    }
-    .shop-title {
-      font-size: 26px;
-      font-weight: 800;
-      color: #1e3a8a;
-      letter-spacing: -0.5px;
-    }
-    .badge {
-      display: inline-block;
-      padding: 4px 12px;
-      background: #eff6ff;
-      color: #1d4ed8;
-      border: 1px solid #bfdbfe;
-      border-radius: 6px;
-      font-weight: 700;
-      font-size: 14px;
+      font-size: 13px;
+      line-height: 1.45;
     }
     table { width: 100%; border-collapse: collapse; }
     th {
-      background: #f8fafc;
-      padding: 10px;
-      border-bottom: 2px solid #cbd5e1;
+      background: #0f172a;
+      color: #fff;
+      padding: 8px;
       font-weight: 700;
-      color: #334155;
-      font-size: 13px;
+      font-size: 12px;
+      letter-spacing: 0.3px;
     }
   </style>
 </head>
 <body>
-  <div class="header-box">
-    <div>
-      <div class="shop-title">${settings.shopName}</div>
-      <div style="font-weight: 600; color: #4b5563; margin-top: 2px;">${settings.tagline}</div>
-      <div style="color: #6b7280; font-size: 13px; margin-top: 4px; max-width: 400px;">
-        ${settings.address}
-      </div>
-      <div style="color: #374151; font-weight: 600; font-size: 13px; margin-top: 2px;">
-        Phone: ${settings.phone}
-      </div>
-    </div>
-    <div style="text-align: right;">
-      <div class="badge">RETAIL CASH MEMO</div>
-      <div style="font-size: 12px; color: #6b7280; margin-top: 4px;">(Non-GST Retail Sale)</div>
-      <div style="font-size: 18px; font-weight: 800; color: #111827; margin-top: 8px;">
-        # ${sale.billNumber}
-      </div>
-      <div style="font-size: 13px; color: #4b5563;">Date: ${formattedDate} | ${formattedTime}</div>
-    </div>
+  <div style="text-align: center; border-bottom: 2px solid #1d4ed8; padding-bottom: 12px; margin-bottom: 12px;">
+    ${settings.logoUrl ? `<img src="${settings.logoUrl}" alt="Logo" style="height: 48px; margin: 0 auto 6px; display: block; object-fit: contain;" />` : ''}
+    <div style="font-size: 22px; font-weight: 800; color: #0f172a; letter-spacing: 0.5px;">${settings.shopName.toUpperCase()}</div>
+    <div style="font-size: 12px; font-weight: 700; color: #1d4ed8; margin-top: 2px;">${settings.tagline.toUpperCase()}</div>
+    <div style="font-size: 12px; color: #475569; margin-top: 3px;">${settings.address}</div>
+    <div style="font-size: 12px; font-weight: 700; color: #1e293b; margin-top: 2px;">Phone / WhatsApp: ${settings.phone}</div>
   </div>
 
-  <div style="display: flex; justify-content: space-between; background: #f9fafb; padding: 12px 16px; border-radius: 8px; margin-bottom: 20px;">
-    <div>
-      <div style="font-size: 12px; color: #6b7280; text-transform: uppercase; font-weight: 700;">Customer Details</div>
-      <div style="font-size: 15px; font-weight: 700; color: #111827; margin-top: 2px;">
-        ${sale.customerName || 'Walk-in Customer'}
-      </div>
-      ${sale.customerMobile ? `<div style="font-size: 13px; color: #4b5563;">Mobile: ${sale.customerMobile}</div>` : ''}
-      ${sale.customerAddress ? `<div style="font-size: 13px; color: #4b5563;">Address: ${sale.customerAddress}</div>` : ''}
+  <div style="text-align: center; font-size: 14px; font-weight: 800; letter-spacing: 1px; color: #0f172a; padding-bottom: 8px; border-bottom: 1px solid #e2e8f0; margin-bottom: 12px;">
+    RETAIL CASH MEMO
+  </div>
+
+  <div style="display: flex; justify-content: space-between; gap: 16px; margin-bottom: 14px; font-size: 12.5px;">
+    <div style="space-y: 3px;">
+      <div><span style="color: #64748b;">Bill Number:</span> <strong>${sale.billNumber}</strong></div>
+      <div><span style="color: #64748b;">Bill Date:</span> <strong>${formattedDate}</strong></div>
+      <div><span style="color: #64748b;">Bill Time:</span> <strong>${formattedTime}</strong></div>
+      ${sale.cashierName ? `<div><span style="color: #64748b;">Cashier:</span> <strong>${sale.cashierName}</strong></div>` : ''}
     </div>
     <div style="text-align: right;">
-      <div style="font-size: 12px; color: #6b7280; text-transform: uppercase; font-weight: 700;">Billing Agent</div>
-      <div style="font-size: 14px; font-weight: 600; color: #111827; margin-top: 2px;">${sale.cashierName}</div>
-      <div style="font-size: 13px; color: #4b5563;">Payment Mode: <strong style="color: #1e40af;">${sale.paymentMode}</strong></div>
+      ${sale.customerName ? `<div><span style="color: #64748b;">Customer Name:</span> <strong>${sale.customerName}</strong></div>` : ''}
+      ${sale.customerMobile ? `<div><span style="color: #64748b;">Customer Mobile:</span> <strong>${sale.customerMobile}</strong></div>` : ''}
     </div>
   </div>
 
   <table>
     <thead>
       <tr>
-        <th style="width: 5%;">#</th>
-        <th style="text-align: left; width: 40%;">Item Description</th>
-        <th style="width: 8%;">Size</th>
-        <th style="width: 10%;">Color</th>
-        <th style="width: 7%;">Qty</th>
-        <th style="text-align: right; width: 10%;">Rate</th>
-        <th style="text-align: right; width: 10%;">Discount</th>
-        <th style="text-align: right; width: 10%;">Amount</th>
+        <th style="text-align: left; width: 54%;">ITEM DESCRIPTION</th>
+        <th style="width: 10%; text-align: center;">QTY</th>
+        <th style="text-align: right; width: 18%;">RATE</th>
+        <th style="text-align: right; width: 18%;">AMOUNT</th>
       </tr>
     </thead>
     <tbody>
@@ -432,75 +469,65 @@ export function generateA4ReceiptHTML(sale: Sale, settings: ShopSettings): strin
     </tbody>
   </table>
 
-  <div style="display: flex; justify-content: space-between; margin-top: 24px;">
-    <div style="width: 50%; padding-right: 20px;">
-      <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 14px; margin-bottom: 12px;">
-        <div style="color: #166534; font-weight: 800; font-size: 15px;">
-          🎉 Total Savings on this Bill: ₹${sale.totalDiscount.toFixed(2)}
-        </div>
-        <div style="color: #15803d; font-size: 12px; margin-top: 4px;">
-          Thank you for choosing ${settings.shopName}! We appreciate your trust.
-        </div>
-      </div>
-      <div style="font-size: 12px; color: #4b5563; line-height: 1.5;">
-        <strong>Exchange Policy:</strong><br>
-        ${settings.exchangePolicy}
-      </div>
-    </div>
-
-    <div style="width: 45%;">
-      <table style="width: 100%;">
-        <tr>
-          <td style="padding: 6px 0; color: #4b5563;">Original Subtotal:</td>
-          <td style="padding: 6px 0; text-align: right; font-weight: 600;">₹${sale.totalOriginalAmount.toFixed(2)}</td>
-        </tr>
-        ${
-          sale.totalItemDiscount > 0
-            ? `
-        <tr>
-          <td style="padding: 6px 0; color: #047857;">Item-level Discounts:</td>
-          <td style="padding: 6px 0; text-align: right; color: #047857; font-weight: 600;">-₹${sale.totalItemDiscount.toFixed(2)}</td>
-        </tr>`
-            : ''
-        }
-        ${
-          sale.billDiscountAmount > 0
-            ? `
-        <tr>
-          <td style="padding: 6px 0; color: #047857;">Bill Discount:</td>
-          <td style="padding: 6px 0; text-align: right; color: #047857; font-weight: 600;">-₹${sale.billDiscountAmount.toFixed(2)}</td>
-        </tr>`
-            : ''
-        }
-        <tr style="border-top: 2px solid #e5e7eb; border-bottom: 2px solid #111827;">
-          <td style="padding: 10px 0; font-size: 18px; font-weight: 800; color: #111827;">Grand Total:</td>
-          <td style="padding: 10px 0; text-align: right; font-size: 20px; font-weight: 900; color: #1d4ed8;">
-            ₹${sale.finalPayable.toFixed(2)}
-          </td>
-        </tr>
-        <tr>
-          <td style="padding: 6px 0; color: #4b5563;">Amount Received:</td>
-          <td style="padding: 6px 0; text-align: right; font-weight: 600;">₹${sale.amountReceived.toFixed(2)}</td>
-        </tr>
-        ${
-          sale.balanceDue > 0
-            ? `
-        <tr style="color: #b91c1c; font-weight: 700;">
-          <td style="padding: 6px 0;">Balance Due:</td>
-          <td style="padding: 6px 0; text-align: right;">₹${sale.balanceDue.toFixed(2)}</td>
-        </tr>`
-            : `
-        <tr>
-          <td style="padding: 6px 0; color: #4b5563;">Balance Due:</td>
-          <td style="padding: 6px 0; text-align: right;">₹0.00</td>
-        </tr>`
-        }
-      </table>
-    </div>
+  <div style="margin-top: 16px; margin-left: auto; width: 56%; min-width: 240px; font-size: 12.5px;">
+    <table style="width: 100%;">
+      <tr>
+        <td style="padding: 4px 0; color: #475569;">Subtotal:</td>
+        <td style="padding: 4px 0; text-align: right; font-weight: 600;">₹${sale.totalOriginalAmount.toFixed(2)}</td>
+      </tr>
+      ${sale.totalItemDiscount > 0 ? `
+      <tr>
+        <td style="padding: 4px 0; color: #15803d; font-weight: 600;">Item Discount:</td>
+        <td style="padding: 4px 0; text-align: right; color: #15803d; font-weight: 700;">-₹${sale.totalItemDiscount.toFixed(2)}</td>
+      </tr>` : ''}
+      ${sale.billDiscountAmount > 0 ? `
+      <tr>
+        <td style="padding: 4px 0; color: #15803d; font-weight: 600;">Bill Discount${billDiscPct > 0 ? ` (${cleanPct(billDiscPct)})` : ''}:</td>
+        <td style="padding: 4px 0; text-align: right; color: #15803d; font-weight: 700;">-₹${sale.billDiscountAmount.toFixed(2)}</td>
+      </tr>` : ''}
+      ${sale.totalDiscount > 0 ? `
+      <tr>
+        <td style="padding: 4px 0; color: #15803d; font-weight: 700;">Total Discount:</td>
+        <td style="padding: 4px 0; text-align: right; color: #15803d; font-weight: 700;">-₹${sale.totalDiscount.toFixed(2)}</td>
+      </tr>` : ''}
+      <tr>
+        <td colspan="2" style="padding-top: 4px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; background: #eff6ff; border: 1.5px solid #1d4ed8; border-radius: 6px; padding: 8px 10px;">
+            <span style="font-size: 14px; font-weight: 800; color: #0f172a;">GRAND TOTAL:</span>
+            <span style="font-size: 16px; font-weight: 900; color: #1d4ed8;">₹${sale.finalPayable.toFixed(2)}</span>
+          </div>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding: 5px 0 2px; color: #475569;">Payment Mode:</td>
+        <td style="padding: 5px 0 2px; text-align: right; font-weight: 700;">${sale.paymentMode}</td>
+      </tr>
+      <tr>
+        <td style="padding: 2px 0; color: #475569;">Amount Paid:</td>
+        <td style="padding: 2px 0; text-align: right; font-weight: 600;">₹${sale.amountReceived.toFixed(2)}</td>
+      </tr>
+      ${sale.balanceDue > 0 ? `
+      <tr>
+        <td style="padding: 2px 0; color: #b91c1c; font-weight: 700;">Balance Due:</td>
+        <td style="padding: 2px 0; text-align: right; color: #b91c1c; font-weight: 700;">₹${sale.balanceDue.toFixed(2)}</td>
+      </tr>` : ''}
+      <tr>
+        <td style="padding: 2px 0; color: #475569;">Payment Status:</td>
+        <td style="padding: 2px 0; text-align: right; font-weight: 700; color: ${payStatus === 'PAID' ? '#15803d' : '#b45309'};">${payStatus}</td>
+      </tr>
+    </table>
   </div>
 
-  <div style="margin-top: 50px; text-align: center; border-top: 1px solid #e5e7eb; padding-top: 15px; color: #9ca3af; font-size: 11px;">
-    ${settings.receiptFooter} • For queries, contact ${settings.phone}
+  ${sale.totalDiscount > 0 ? `
+  <div style="margin-top: 14px; background: #f0fdf4; border: 1px solid #86efac; border-radius: 6px; padding: 8px; text-align: center; color: #15803d; font-weight: 800; font-size: 13px;">
+    YOU SAVED ₹${sale.totalDiscount.toFixed(2)} ON THIS BILL!
+  </div>` : ''}
+
+  <div style="margin-top: 22px; text-align: center; border-top: 1px solid #cbd5e1; padding-top: 12px;">
+    <div style="font-weight: 800; font-size: 12.5px; color: #0f172a;">
+      ${(settings.receiptFooter || `THANK YOU FOR SHOPPING AT ${settings.shopName}!`).toUpperCase()}
+    </div>
+    ${settings.exchangePolicy ? `<div style="font-size: 11px; color: #475569; margin-top: 4px;">${settings.exchangePolicy}</div>` : ''}
   </div>
 </body>
 </html>
@@ -530,10 +557,10 @@ export function generateWhatsAppMessage(sale: Sale, settings: ShopSettings): str
 
   sale.items.forEach((item, i) => {
     msg += `${i + 1}. *${item.productName}*\n`;
-    msg += `   Size: ${item.size} | Color: ${item.color} | Qty: ${item.quantity}\n`;
-    msg += `   Rate: Rs. ${item.rate.toFixed(0)} | Total: *Rs. ${(item.rate * item.quantity).toFixed(0)}*\n`;
+    msg += `   Size: ${item.size} | Colour: ${item.color} | Qty: ${item.quantity}\n`;
+    msg += `   Rate: Rs. ${item.rate.toFixed(2)} | Amount: *Rs. ${item.finalAmount.toFixed(2)}*\n`;
     if (item.discountAmount > 0) {
-      msg += `   (Chhoot: -Rs. ${item.discountAmount.toFixed(0)})\n`;
+      msg += `   (Discount: -Rs. ${item.discountAmount.toFixed(2)})\n`;
     }
   });
 

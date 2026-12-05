@@ -87,6 +87,8 @@ export interface BillSummary {
   billDiscountAmount: number;
   totalDiscount: number; // totalItemDiscount + billDiscountAmount
   effectiveDiscountPercent: number; // (totalDiscount / totalOriginalAmount) * 100
+  rawPayable: number; // Exact amount before round-off
+  roundOff: number; // Auto round-off delta (finalPayable - rawPayable)
   finalPayable: number;
   totalItemsCount: number;
   totalQuantity: number;
@@ -123,7 +125,9 @@ export function calculateBillSummary(
   const billDiscountPercent = billDiscountResult.percent;
 
   const totalDiscount = round2(totalItemDiscount + billDiscountAmount);
-  const finalPayable = round2(Math.max(0, totalOriginalAmount - totalDiscount));
+  const rawPayable = round2(Math.max(0, totalOriginalAmount - totalDiscount));
+  const finalPayable = Math.round(rawPayable);
+  const roundOff = round2(finalPayable - rawPayable);
 
   const effectiveDiscountPercent =
     totalOriginalAmount > 0 ? round2((totalDiscount / totalOriginalAmount) * 100) : 0;
@@ -136,6 +140,8 @@ export function calculateBillSummary(
     billDiscountAmount,
     totalDiscount,
     effectiveDiscountPercent,
+    rawPayable,
+    roundOff,
     finalPayable,
     totalItemsCount: items.length,
     totalQuantity,

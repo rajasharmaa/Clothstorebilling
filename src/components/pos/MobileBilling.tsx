@@ -701,6 +701,7 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
       billDiscountAmount: billSummary.billDiscountAmount,
       totalDiscount: billSummary.totalDiscount,
       effectiveDiscountPercent: billSummary.effectiveDiscountPercent,
+      roundOff: billSummary.roundOff,
       finalPayable: billSummary.finalPayable,
       amountReceived: amountReceived,
       balanceDue: balanceDue,
