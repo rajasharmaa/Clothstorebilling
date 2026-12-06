@@ -505,6 +505,9 @@ function getLocal<T>(key: string, defaultValue: T): T {
 function setLocal<T>(key: string, value: T): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    if (key !== KEYS.CURRENT_USER) {
+      import('./cloudSync').then((m) => m.markSyncPending()).catch(() => {});
+    }
   } catch (e) {
     console.error(`Error saving ${key}`, e);
   }

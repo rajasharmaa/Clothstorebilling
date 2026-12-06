@@ -11,10 +11,13 @@ import {
   ChevronDown,
   Sun,
   Moon,
+  Cloud,
+  CloudOff,
 } from 'lucide-react';
 import { ActiveTab } from './Sidebar';
 import { LanguageSelector } from '../../lib/i18n';
 import { useTheme } from '../../lib/theme';
+import { getSyncStatus, subscribeSyncStatus, flushCloudSync, SyncStatus } from '../../lib/cloudSync';
 
 interface HeaderProps {
   currentUser: User;
@@ -31,6 +34,11 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const [currentTime, setCurrentTime] = useState<string>('');
   const { theme, toggleTheme } = useTheme();
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() => getSyncStatus());
+
+  useEffect(() => {
+    return subscribeSyncStatus(setSyncStatus);
+  }, []);
 
   useEffect(() => {
     const update = () => {
@@ -77,6 +85,21 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Right: Actions, Theme, Language, Clock, User Profile */}
       <div className="flex items-center space-x-3">
+        <button
+          onClick={() => flushCloudSync()}
+          className={`px-2 py-1 rounded-lg border text-[11px] font-semibold flex items-center space-x-1 transition-colors ${
+            syncStatus === 'synced'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              : syncStatus === 'syncing'
+              ? 'bg-blue-50 text-blue-700 border-blue-200'
+              : 'bg-amber-50 text-amber-800 border-amber-200'
+          }`}
+          title="MongoDB Cloud Sync Status (Click to sync now)"
+        >
+          {syncStatus === 'offline' ? <CloudOff className="w-3.5 h-3.5" /> : <Cloud className="w-3.5 h-3.5" />}
+          <span className="capitalize">{syncStatus}</span>
+        </button>
+
         {/* Dark / Light Mode Toggle */}
         <button
           onClick={toggleTheme}

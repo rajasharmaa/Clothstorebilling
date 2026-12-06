@@ -23,6 +23,7 @@ import { toast } from 'sonner';
 import { runDiscountVerification } from '../../lib/discount.test';
 import { LanguageSelector } from '../../lib/i18n';
 import { useTheme } from '../../lib/theme';
+import { getSyncUrl, setSyncUrl, flushCloudSync, pullFromCloud } from '../../lib/cloudSync';
 
 interface SettingsManagerProps {
   currentUser: User;
@@ -42,6 +43,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
 
   // Settings state
   const [formSettings, setFormSettings] = useState<ShopSettings>({ ...shopSettings });
+  const [syncUrlInput, setSyncUrlInput] = useState<string>(() => getSyncUrl());
 
   // Users state
   const [users, setUsers] = useState<User[]>(StorageService.getUsers());
@@ -727,6 +729,54 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
                     className="hidden"
                   />
                 </label>
+              </div>
+
+              <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2.5">
+                <div className="font-bold text-slate-900 text-sm">MongoDB Atlas Offline-First Sync</div>
+                <p className="text-[11px] text-slate-600">
+                  Data saves locally first even without internet, and auto-syncs to MongoDB Atlas as soon as internet is available.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={syncUrlInput}
+                    onChange={(e) => {
+                      setSyncUrlInput(e.target.value);
+                      setSyncUrl(e.target.value);
+                    }}
+                    placeholder="http://localhost:5000 or https://your-sync-api"
+                    className="flex-1 min-w-[200px] px-3 py-1.5 text-xs font-mono bg-white border border-blue-300 rounded-lg"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setSyncUrl(syncUrlInput);
+                      const ok = await flushCloudSync();
+                      if (ok) toast.success('Synced to MongoDB Atlas!');
+                      else toast.error('Sync server unreachable — data saved locally.');
+                    }}
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs"
+                  >
+                    Sync Now
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setSyncUrl(syncUrlInput);
+                      if (!confirm('Restore latest data from MongoDB Atlas? Current local data will be replaced.')) return;
+                      const res = await pullFromCloud();
+                      if (res.success) {
+                        toast.success('Restored from MongoDB! Reloading...');
+                        setTimeout(() => window.location.reload(), 800);
+                      } else {
+                        toast.error(res.error || 'Failed to restore from MongoDB');
+                      }
+                    }}
+                    className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-lg text-xs"
+                  >
+                    Restore from MongoDB
+                  </button>
+                </div>
               </div>
 
               <div className="pt-4 border-t border-slate-200">

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { StorageService } from '../lib/storage';
+import { initCloudSync } from '../lib/cloudSync';
 import { User, ShopSettings, canAccessTab } from '../types';
 import { Sidebar, ActiveTab } from '../components/layout/Sidebar';
 import { Header } from '../components/layout/Header';
@@ -28,9 +29,10 @@ import { useIsMobile } from '../hooks/use-mobile';
 import { Smartphone, Monitor } from 'lucide-react';
 
 export default function Index() {
-  // Initialize storage with Tara Collection defaults
+  // Initialize storage with Tara Collection defaults + offline-first cloud sync
   useEffect(() => {
     StorageService.init();
+    initCloudSync();
   }, []);
 
   const isScreenMobile = useIsMobile();

@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { User, ShopSettings } from '../../types';
-import { UserCheck, Shield, ChevronDown, Sun, Moon } from 'lucide-react';
+import { UserCheck, Shield, ChevronDown, Sun, Moon, Cloud, CloudOff } from 'lucide-react';
 import { LanguageSelector } from '../../lib/i18n';
 import { useTheme } from '../../lib/theme';
+import { getSyncStatus, subscribeSyncStatus, flushCloudSync, SyncStatus } from '../../lib/cloudSync';
 
 interface MobileHeaderProps {
   currentUser: User;
@@ -16,6 +17,11 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
   onSwitchUser,
 }) => {
   const { theme, toggleTheme } = useTheme();
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(() => getSyncStatus());
+
+  useEffect(() => {
+    return subscribeSyncStatus(setSyncStatus);
+  }, []);
 
   return (
     <header className="bg-slate-900 text-white px-3 py-2 flex items-center justify-between shrink-0 shadow-md select-none sticky top-0 z-30">
@@ -36,6 +42,21 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
       </div>
 
       <div className="flex items-center space-x-1.5 shrink-0">
+        {/* Cloud Sync Status */}
+        <button
+          onClick={() => flushCloudSync()}
+          className={`p-1 rounded-lg border text-[10px] font-bold flex items-center ${
+            syncStatus === 'synced'
+              ? 'bg-emerald-950/60 text-emerald-400 border-emerald-800'
+              : syncStatus === 'syncing'
+              ? 'bg-blue-950/60 text-blue-300 border-blue-800'
+              : 'bg-amber-950/60 text-amber-300 border-amber-800'
+          }`}
+          title={`Cloud Sync: ${syncStatus} (Tap to sync now)`}
+        >
+          {syncStatus === 'offline' ? <CloudOff className="w-3.5 h-3.5" /> : <Cloud className="w-3.5 h-3.5" />}
+        </button>
+
         {/* Dark / Light Mode Toggle */}
         <button
           onClick={toggleTheme}
