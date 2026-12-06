@@ -72,6 +72,11 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
     name: string;
     category: ClothingCategory;
   } | null>(null);
+  const [bulkPriceModal, setBulkPriceModal] = useState<{
+    category: string;
+    mode: 'ADD_RS' | 'SUB_RS' | 'ADD_PCT' | 'SET';
+    value: string;
+  } | null>(null);
   const [scannerTarget, setScannerTarget] = useState<
     null | { type: 'search' } | { type: 'variant'; index: number } | { type: 'editVariant' }
   >(null);
@@ -416,13 +421,22 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
           </button>
 
           {currentUser.role !== 'CASHIER' && (
-            <button
-              onClick={() => setIsAddProductOpen(true)}
-              className="px-3 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs rounded-xl flex items-center space-x-1 shrink-0 h-10 shadow-sm"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{language === 'hi' ? "नया कपड़ा" : "Add Product"}</span>
-            </button>
+            <>
+              <button
+                onClick={() => setBulkPriceModal({ category: categoryFilter, mode: 'ADD_RS', value: '' })}
+                className="px-2.5 py-2 bg-amber-50 hover:bg-amber-100 active:scale-95 border border-amber-300 text-amber-800 font-bold text-xs rounded-xl shrink-0 h-10"
+                title="Update prices of multiple items at once"
+              >
+                ₹ Rate
+              </button>
+              <button
+                onClick={() => setIsAddProductOpen(true)}
+                className="px-3 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs rounded-xl flex items-center space-x-1 shrink-0 h-10 shadow-sm"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{language === 'hi' ? "नया कपड़ा" : "Add Product"}</span>
+              </button>
+            </>
           )}
 
           <button
@@ -1219,6 +1233,78 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
             </select>
             <button type="submit" className="w-full py-2.5 bg-blue-600 text-white font-bold text-sm rounded-xl">
               Save Changes
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Bulk Price Update Modal */}
+      {bulkPriceModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const val = parseFloat(bulkPriceModal.value);
+              if (isNaN(val) || val < 0) return;
+              const count = StorageService.bulkUpdatePrices(
+                bulkPriceModal.category,
+                bulkPriceModal.mode,
+                val
+              );
+              reload();
+              setBulkPriceModal(null);
+              toast.success(`Updated price for ${count} items!`);
+            }}
+            className="bg-white rounded-2xl w-full max-w-sm p-4 space-y-3 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-black text-sm text-slate-900">
+                {language === 'hi' ? 'एक साथ सभी रेट बदलें (Bulk Rate)' : 'Bulk Price Update'}
+              </h3>
+              <button type="button" onClick={() => setBulkPriceModal(null)} className="text-slate-400">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <select
+              value={bulkPriceModal.category}
+              onChange={(e) => setBulkPriceModal({ ...bulkPriceModal, category: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl font-medium"
+            >
+              <option value="ALL">All Categories</option>
+              {CLOTHING_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <select
+              value={bulkPriceModal.mode}
+              onChange={(e) =>
+                setBulkPriceModal({
+                  ...bulkPriceModal,
+                  mode: e.target.value as 'ADD_RS' | 'SUB_RS' | 'ADD_PCT' | 'SET',
+                })
+              }
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl font-medium"
+            >
+              <option value="ADD_RS">+ Increase by ₹ (e.g. +50)</option>
+              <option value="SUB_RS">- Decrease by ₹ (e.g. -50)</option>
+              <option value="ADD_PCT">+ Increase by % (e.g. +10%)</option>
+              <option value="SET">Set Fixed Price ₹</option>
+            </select>
+            <input
+              type="number"
+              required
+              min="0"
+              step="any"
+              autoFocus
+              placeholder="Enter amount or %"
+              value={bulkPriceModal.value}
+              onChange={(e) => setBulkPriceModal({ ...bulkPriceModal, value: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-blue-300 rounded-xl font-black font-mono text-blue-700"
+            />
+            <button type="submit" className="w-full py-2.5 bg-blue-600 text-white font-bold text-sm rounded-xl">
+              Update All Matching Prices
             </button>
           </form>
         </div>

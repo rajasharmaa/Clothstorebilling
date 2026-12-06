@@ -75,6 +75,11 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ currentUser, sho
   const [hideCost, setHideCost] = useState(false);
   const [compactView, setCompactView] = useState(false);
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
+  const [bulkPriceModal, setBulkPriceModal] = useState<{
+    category: string;
+    mode: 'ADD_RS' | 'SUB_RS' | 'ADD_PCT' | 'SET';
+    value: string;
+  } | null>(null);
 
   // Modal states
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -251,13 +256,21 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ currentUser, sho
         </div>
 
         {currentUser.role !== 'CASHIER' && (
-          <button
-            onClick={handleOpenAdd}
-            className="flex items-center space-x-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-md shadow-blue-500/20 transition-all"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{language === 'hi' ? 'नया कपड़ा जोड़ें' : 'Add New Clothing Item'}</span>
-          </button>
+          <div className="flex items-center space-x-2">
+            <button
+              onClick={() => setBulkPriceModal({ category: categoryFilter, mode: 'ADD_RS', value: '' })}
+              className="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-xs rounded-xl transition-colors"
+            >
+              Bulk Rate Update
+            </button>
+            <button
+              onClick={handleOpenAdd}
+              className="flex items-center space-x-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{language === 'hi' ? 'नया कपड़ा जोड़ें' : 'Add New Clothing Item'}</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -634,6 +647,76 @@ export const ProductManager: React.FC<ProductManagerProps> = ({ currentUser, sho
           })
         )}
       </div>
+
+      {/* Bulk Price Update Modal */}
+      {bulkPriceModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const val = parseFloat(bulkPriceModal.value);
+              if (isNaN(val) || val < 0) return;
+              const count = StorageService.bulkUpdatePrices(
+                bulkPriceModal.category,
+                bulkPriceModal.mode,
+                val
+              );
+              reload();
+              setBulkPriceModal(null);
+              toast.success(`Updated selling price for ${count} variants!`);
+            }}
+            className="bg-white rounded-2xl w-full max-w-sm p-5 space-y-3 shadow-2xl border border-slate-200"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-sm text-slate-900">Bulk Price Update</h3>
+              <button type="button" onClick={() => setBulkPriceModal(null)} className="text-slate-400">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <select
+              value={bulkPriceModal.category}
+              onChange={(e) => setBulkPriceModal({ ...bulkPriceModal, category: e.target.value })}
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg font-medium"
+            >
+              <option value="ALL">All Categories</option>
+              {CLOTHING_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <select
+              value={bulkPriceModal.mode}
+              onChange={(e) =>
+                setBulkPriceModal({
+                  ...bulkPriceModal,
+                  mode: e.target.value as 'ADD_RS' | 'SUB_RS' | 'ADD_PCT' | 'SET',
+                })
+              }
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg font-medium"
+            >
+              <option value="ADD_RS">+ Increase by ₹ (e.g. +50)</option>
+              <option value="SUB_RS">- Decrease by ₹ (e.g. -50)</option>
+              <option value="ADD_PCT">+ Increase by % (e.g. +10%)</option>
+              <option value="SET">Set Fixed Price ₹</option>
+            </select>
+            <input
+              type="number"
+              required
+              min="0"
+              step="any"
+              autoFocus
+              placeholder="Enter amount or %"
+              value={bulkPriceModal.value}
+              onChange={(e) => setBulkPriceModal({ ...bulkPriceModal, value: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-blue-300 rounded-lg font-bold font-mono text-blue-700"
+            />
+            <button type="submit" className="w-full py-2.5 bg-blue-600 text-white font-bold text-xs rounded-lg">
+              Apply to All Matching Products
+            </button>
+          </form>
+        </div>
+      )}
 
       {/* ================= EDIT / ADD PRODUCT MODAL ================= */}
       {isEditModalOpen && editingProduct && (

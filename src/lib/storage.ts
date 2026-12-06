@@ -34,7 +34,7 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   managerMaxDiscount: 35,
   defaultItemDiscountPerPiece: 0,
   lowStockThresholdDefault: 3,
-  allowNegativeStock: false,
+  allowNegativeStock: true,
   upiId: '7000627153@upi',
   upiPayeeName: 'TARA COLLECTION',
 };
@@ -646,6 +646,32 @@ export const StorageService = {
     const filtered = this.getProducts().filter((p) => p.id !== productId);
     this.saveProducts(filtered);
     return { success: true };
+  },
+  bulkUpdatePrices(
+    category: string,
+    mode: 'ADD_RS' | 'SUB_RS' | 'ADD_PCT' | 'SET',
+    value: number
+  ): number {
+    const val = Math.max(0, Number(value) || 0);
+    const list = this.getProducts();
+    let updatedCount = 0;
+    const now = new Date().toISOString();
+    list.forEach((p) => {
+      if (category !== 'ALL' && p.category !== category) return;
+      p.updatedAt = now;
+      p.variants.forEach((v) => {
+        let next = v.sellingPrice;
+        if (mode === 'SET') next = val;
+        else if (mode === 'ADD_RS') next = v.sellingPrice + val;
+        else if (mode === 'SUB_RS') next = Math.max(0, v.sellingPrice - val);
+        else if (mode === 'ADD_PCT') next = Math.round(v.sellingPrice * (1 + val / 100));
+        v.sellingPrice = Math.round(next * 100) / 100;
+        if (v.mrp < v.sellingPrice) v.mrp = v.sellingPrice;
+        updatedCount++;
+      });
+    });
+    this.saveProducts(list);
+    return updatedCount;
   },
 
   // Suppliers
