@@ -401,6 +401,21 @@ export const MobileSalesHistory: React.FC<MobileSalesHistoryProps> = ({
                         <Share2 className="w-3.5 h-3.5" />
                         <span>WhatsApp</span>
                       </button>
+
+                      {!isCancelled && sale.balanceDue > 0 && (
+                        <button
+                          onClick={() => {
+                            if (confirm(`Mark ₹${sale.balanceDue.toFixed(0)} due as PAID for #${sale.billNumber}?`)) {
+                              StorageService.settleSaleDue(sale.id);
+                              reload();
+                              toast.success('Due marked Paid!');
+                            }
+                          }}
+                          className="px-2.5 py-2 bg-amber-500 text-white rounded-xl text-xs font-bold active:scale-95 transition-all shadow-sm"
+                        >
+                          Mark Paid
+                        </button>
+                      )}
                     </div>
 
                     {!isCancelled && currentUser.role !== 'CASHIER' && (

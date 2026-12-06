@@ -129,6 +129,22 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
   });
 
   // Handle stock + permanent price/barcode update submit
+  const quickBumpStock = (productId: string, variantId: string, delta: number) => {
+    if (currentUser.role === 'CASHIER') {
+      toast.error('Cashiers cannot modify stock');
+      return;
+    }
+    const res = StorageService.adjustStock({
+      productId,
+      variantId,
+      type: delta > 0 ? 'ADJUSTMENT_ADD' : 'ADJUSTMENT_SUB',
+      quantity: Math.abs(delta),
+      reason: 'Quick Manual Adjust',
+    });
+    if (res.success) reload();
+    else if (res.error) toast.error(res.error);
+  };
+
   const handlePrintBarcodeTag = (product: Product, variant: ProductVariant, priceOverride?: number, barcodeOverride?: string) => {
     const code = (barcodeOverride || variant.barcode || variant.sku || product.code).trim();
     const rate = priceOverride ?? variant.sellingPrice;
@@ -580,7 +596,7 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
                       const isLow = !isOut && v.stock <= (v.minStockAlert || lowStockThreshold);
 
                       return (
-                        <button
+                        <div
                           key={v.id}
                           onClick={() => {
                             setAdjustmentTarget({ product: p, variant: v });
@@ -591,7 +607,7 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
                             setAdjustQty(v.stock);
                             setAdjustReason('Physical Count Correction');
                           }}
-                          className={`p-2.5 rounded-xl border text-left flex items-center justify-between transition-all active:scale-95 ${
+                          className={`p-2.5 rounded-xl border text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-all ${
                             isOut
                               ? 'bg-rose-50/70 border-rose-200 text-rose-900'
                               : isLow
@@ -599,17 +615,33 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
                               : 'bg-slate-50 border-slate-200 hover:border-blue-400 text-slate-900'
                           }`}
                         >
-                          <div>
-                            <div className="font-black text-xs">
-                              Size {v.size} • <span className="font-medium">{v.color}</span>
+                          <div className="flex items-start justify-between gap-1">
+                            <div className="min-w-0">
+                              <div className="font-black text-xs truncate">
+                                Size {v.size} • <span className="font-medium">{v.color}</span>
+                              </div>
+                              <div className="text-[10px] text-slate-500 font-mono mt-0.5">
+                                Rate: ₹{v.sellingPrice}
+                              </div>
                             </div>
-                            <div className="text-[10px] text-slate-500 font-mono mt-0.5">
-                              Rate: ₹{v.sellingPrice}
+                            <div className="text-[9px] uppercase font-bold text-blue-600 shrink-0">
+                              Edit
                             </div>
                           </div>
-                          <div className="text-right">
-                            <div
-                              className={`text-sm font-black font-mono ${
+                          <div className="flex items-center justify-between pt-1 border-t border-slate-200/70">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                quickBumpStock(p.id, v.id, -1);
+                              }}
+                              className="w-7 h-7 rounded-lg bg-white border border-slate-300 font-black text-sm flex items-center justify-center active:scale-90"
+                              title="-1 Stock"
+                            >
+                              -
+                            </button>
+                            <span
+                              className={`text-xs font-black font-mono ${
                                 isOut
                                   ? 'text-rose-600'
                                   : isLow
@@ -618,12 +650,20 @@ export const MobileStockManager: React.FC<MobileStockManagerProps> = ({
                               }`}
                             >
                               {v.stock} pcs
-                            </div>
-                            <div className="text-[9px] uppercase font-bold text-blue-600">
-                              TAP TO EDIT
-                            </div>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                quickBumpStock(p.id, v.id, 1);
+                              }}
+                              className="w-7 h-7 rounded-lg bg-blue-600 text-white font-black text-sm flex items-center justify-center active:scale-90"
+                              title="+1 Stock"
+                            >
+                              +
+                            </button>
                           </div>
-                        </button>
+                        </div>
                       );
                     })}
                   </div>

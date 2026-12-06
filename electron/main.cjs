@@ -1,5 +1,6 @@
 const { app, BrowserWindow, screen, ipcMain } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const isDev = !app.isPackaged;
 
 let mainWindow;
@@ -113,6 +114,17 @@ ipcMain.handle('silent-print', async (event, payload, maybeDeviceName, maybePape
     console.error(`[Silent Print] Error during preparation:`, error);
     printWindow.close();
     return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('save-auto-backup', async (_event, json) => {
+  try {
+    const filePath = path.join(app.getPath('userData'), 'tara_pos_autobackup.json');
+    fs.writeFileSync(filePath, String(json || ''), 'utf8');
+    return true;
+  } catch (e) {
+    console.error('Auto backup failed:', e);
+    return false;
   }
 });
 

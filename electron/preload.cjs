@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
   getPrinters: () => ipcRenderer.invoke('get-printers'),
+  saveAutoBackup: (json) => ipcRenderer.invoke('save-auto-backup', json),
   silentPrint: (htmlOrOptions, deviceName, paperWidth) => {
     if (typeof htmlOrOptions === 'object' && htmlOrOptions !== null) {
       return ipcRenderer.invoke('silent-print', {

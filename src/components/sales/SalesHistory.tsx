@@ -14,10 +14,12 @@ import {
   AlertTriangle,
   RotateCcw,
   Download,
+  Camera,
 } from 'lucide-react';
 import { exportToCSV } from '../../lib/csvExport';
 import { toast } from 'sonner';
 import { ReceiptModal } from '../pos/ReceiptModal';
+import { CameraScannerModal } from '../pos/CameraScannerModal';
 import { generateWhatsAppMessage } from '../../lib/receipt';
 import { sharePDFOnWhatsApp } from '../../lib/pdfGenerator';
 
@@ -37,6 +39,7 @@ export const SalesHistory: React.FC<SalesHistoryProps> = ({ currentUser, shopSet
 
   // Preview / Reprint Modal
   const [selectedSaleForModal, setSelectedSaleForModal] = useState<Sale | null>(null);
+  const [isBillScannerOpen, setIsBillScannerOpen] = useState(false);
 
   // Cancel prompt
   const [cancellingSale, setCancellingSale] = useState<Sale | null>(null);
@@ -219,15 +222,24 @@ export const SalesHistory: React.FC<SalesHistoryProps> = ({ currentUser, shopSet
 
       {/* Filter Toolbar */}
       <div className="p-4 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-3 shrink-0 text-xs">
-        <div className="relative w-80">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-          <input
-            type="text"
-            placeholder="Search by Bill #, Customer Name, Mobile..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500"
-          />
+        <div className="flex items-center space-x-2">
+          <div className="relative w-80">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              placeholder="Search by Bill #, Customer Name, Mobile..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500"
+            />
+          </div>
+          <button
+            onClick={() => setIsBillScannerOpen(true)}
+            className="p-2 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg text-blue-600"
+            title="Scan Bill Barcode"
+          >
+            <Camera className="w-4 h-4" />
+          </button>
         </div>
 
         {/* Date Filter Buttons */}
@@ -465,6 +477,18 @@ export const SalesHistory: React.FC<SalesHistoryProps> = ({ currentUser, shopSet
           </div>
         </div>
       )}
+      <CameraScannerModal
+        isOpen={isBillScannerOpen}
+        onClose={() => setIsBillScannerOpen(false)}
+        allowContinuous={false}
+        title="Scan Bill Barcode"
+        onScan={(code) => {
+          setDateFilter('ALL');
+          setSearch(code.trim());
+          const found = sales.find((s) => s.billNumber.toLowerCase() === code.trim().toLowerCase());
+          if (found) setSelectedSaleForModal(found);
+        }}
+      />
     </div>
   );
 };

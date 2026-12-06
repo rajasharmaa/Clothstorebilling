@@ -708,20 +708,20 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
             </button>
           </div>
 
-          {/* Category Filter Pills */}
-          <div className="flex items-center space-x-2 overflow-x-auto pb-1 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden text-xs">
+          {/* Category Filter Tabs */}
+          <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden text-xs">
             <button
               onClick={() => setSelectedCategory('ALL')}
-              className={`px-3.5 py-1.5 rounded-xl font-bold shrink-0 transition-all flex items-center space-x-1.5 ${
+              className={`px-3 py-1.5 rounded-lg font-semibold shrink-0 transition-colors flex items-center space-x-1.5 ${
                 selectedCategory === 'ALL'
-                  ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200/70'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
               }`}
             >
-              <span>✨ All Items</span>
+              <span>All Items</span>
               <span
-                className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                  selectedCategory === 'ALL' ? 'bg-blue-800/60 text-white' : 'bg-white text-slate-600'
+                className={`text-[10px] px-1.5 rounded font-mono ${
+                  selectedCategory === 'ALL' ? 'bg-slate-700 text-slate-100' : 'bg-white text-slate-500'
                 }`}
               >
                 {products.length}
@@ -735,18 +735,16 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
                 <button
                   key={cat}
                   onClick={() => setSelectedCategory(cat)}
-                  className={`px-3.5 py-1.5 rounded-xl font-bold shrink-0 transition-all flex items-center space-x-1.5 ${
+                  className={`px-3 py-1.5 rounded-lg font-semibold shrink-0 transition-colors flex items-center space-x-1.5 ${
                     isSelected
-                      ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200/70'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                   }`}
                 >
-                  <span>
-                    {getCategoryIcon(cat)} {cat}
-                  </span>
+                  <span>{cat}</span>
                   <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                      isSelected ? 'bg-blue-800/60 text-white' : 'bg-white text-slate-600'
+                    className={`text-[10px] px-1.5 rounded font-mono ${
+                      isSelected ? 'bg-slate-700 text-slate-100' : 'bg-white text-slate-500'
                     }`}
                   >
                     {count}
@@ -778,51 +776,50 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
                   <div
                     key={p.id}
                     onClick={() => setActiveProductForVariant(p)}
-                    className="bg-white border border-slate-200/90 hover:border-blue-500 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 rounded-2xl p-4 cursor-pointer flex flex-col justify-between group relative select-none shadow-xs"
+                    className="bg-white border border-slate-200 hover:border-blue-500 transition-colors rounded-xl p-3.5 cursor-pointer flex flex-col justify-between group relative select-none"
                   >
                     <div>
-                      {/* Top: Category Tag with Emoji & Stock Status */}
-                      <div className="flex items-center justify-between gap-1 mb-2">
-                        <span className="inline-flex items-center space-x-1 bg-blue-50 text-blue-700 font-extrabold px-2 py-0.5 rounded-lg uppercase tracking-wider text-[10px] whitespace-nowrap">
-                          <span>{getCategoryIcon(p.category)}</span>
-                          <span>{p.category}</span>
+                      {/* Top: Category Label & Stock Status */}
+                      <div className="flex items-center justify-between gap-1 mb-1.5">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap">
+                          {p.category}
                         </span>
                         <span
-                          className={`font-mono px-2 py-0.5 rounded-lg font-bold whitespace-nowrap text-[10px] border ${
+                          className={`font-mono text-[10px] font-bold whitespace-nowrap ${
                             totalStock <= 0
-                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              ? 'text-rose-600'
                               : totalStock <= 3
-                              ? 'bg-amber-50 text-amber-800 border-amber-200'
-                              : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              ? 'text-amber-600'
+                              : 'text-emerald-700'
                           }`}
                         >
-                          {totalStock <= 0 ? 'Out of Stock' : `${totalStock} in Stock`}
+                          {totalStock <= 0 ? 'Out of Stock' : `${totalStock} left`}
                         </span>
                       </div>
 
                       {/* Product Name */}
-                      <h3 className="font-extrabold text-[13px] text-slate-900 leading-snug line-clamp-2 group-hover:text-blue-600 transition-colors">
+                      <h3 className="font-bold text-[13px] text-slate-900 leading-snug line-clamp-2 group-hover:text-blue-700 transition-colors">
                         {p.name}
                       </h3>
-                      <p className="text-[11px] text-slate-400 font-mono mt-0.5">Code: {p.code}</p>
+                      <p className="text-[11px] text-slate-400 font-mono mt-0.5">{p.code}</p>
                     </div>
 
                     {/* Bottom: Price on Left, Touch Action on Right */}
-                    <div className="mt-3.5 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="font-mono font-black text-sm text-blue-700 whitespace-nowrap tracking-tight">
+                        <div className="font-mono font-bold text-sm text-slate-900 whitespace-nowrap tracking-tight">
                           {priceLabel}
                         </div>
-                        <div className="text-[10px] text-slate-400 font-medium">
-                          {p.variants.length} variant{p.variants.length > 1 ? 's' : ''}
+                        <div className="text-[10px] text-slate-400">
+                          {p.variants.length} size{p.variants.length > 1 ? 's' : ''}
                         </div>
                       </div>
 
                       <button
                         type="button"
-                        className="h-8 px-3 rounded-xl bg-blue-50 group-hover:bg-blue-600 text-blue-700 group-hover:text-white font-bold text-xs transition-all shadow-2xs flex items-center space-x-1 shrink-0"
+                        className="h-7 px-2.5 rounded-lg bg-slate-100 group-hover:bg-blue-600 text-slate-700 group-hover:text-white font-semibold text-xs transition-colors flex items-center space-x-1 shrink-0"
                       >
-                        <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                        <Plus className="w-3.5 h-3.5" />
                         <span>Add</span>
                       </button>
                     </div>
@@ -1120,20 +1117,20 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
             </div>
 
             {billSummary.totalDiscount > 0 && (
-              <div className="bg-emerald-100/70 border border-emerald-300 text-emerald-800 px-2 py-1 rounded-md text-[11px] font-bold text-center">
-                🎉 {t.youSaved} ₹{billSummary.totalDiscount.toFixed(2)}!
+              <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-2 py-1 rounded text-[11px] font-bold text-center">
+                {t.youSaved} ₹{billSummary.totalDiscount.toFixed(2)}
               </div>
             )}
           </div>
 
           {/* Payment Mode Selector */}
-          <div className="grid grid-cols-5 gap-1.5 pt-1 text-xs font-bold">
+          <div className="grid grid-cols-5 gap-1.5 pt-1 text-xs font-semibold">
             {[
-              { id: 'CASH', label: `💵 ${t.cash}` },
-              { id: 'UPI', label: `📱 ${t.upi}` },
-              { id: 'CARD', label: `💳 ${t.card}` },
-              { id: 'SPLIT', label: `✂️ ${t.split}` },
-              { id: 'DUE', label: `⏳ ${t.creditDue}` },
+              { id: 'CASH', label: t.cash },
+              { id: 'UPI', label: t.upi },
+              { id: 'CARD', label: t.card },
+              { id: 'SPLIT', label: t.split },
+              { id: 'DUE', label: t.creditDue },
             ].map(({ id, label }) => {
               const isSelected = paymentMode === id;
               return (
@@ -1144,19 +1141,19 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
                     setPaymentMode(id as PaymentMode);
                     if (id === 'SPLIT') setIsSplitModalOpen(true);
                   }}
-                  className={`py-2 px-1 rounded-xl border text-center transition-all ${
+                  className={`py-2 px-1 rounded-lg border text-center transition-colors ${
                     isSelected
                       ? id === 'CASH'
-                        ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm'
+                        ? 'bg-emerald-600 text-white border-emerald-700'
                         : id === 'UPI'
-                        ? 'bg-blue-600 text-white border-blue-700 shadow-sm'
+                        ? 'bg-blue-600 text-white border-blue-700'
                         : id === 'DUE'
-                        ? 'bg-amber-600 text-white border-amber-700 shadow-sm'
-                        : 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                        ? 'bg-amber-600 text-white border-amber-700'
+                        : 'bg-slate-900 text-white border-slate-900'
                       : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
-                  {id === 'SPLIT' && splitDetails ? '✂️ Split ✓' : label}
+                  {id === 'SPLIT' && splitDetails ? 'Split ✓' : label}
                 </button>
               );
             })}

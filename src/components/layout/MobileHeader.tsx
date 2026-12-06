@@ -20,9 +20,11 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
   return (
     <header className="bg-slate-900 text-white px-3 py-2 flex items-center justify-between shrink-0 shadow-md select-none sticky top-0 z-30">
       <div className="flex items-center space-x-2 min-w-0">
-        <div className="w-8 h-8 rounded-lg bg-blue-600 text-white font-black text-xs flex items-center justify-center shrink-0 shadow-sm">
-          TC
-        </div>
+        <img
+          src="./logo.jpg"
+          alt={shopSettings.shopName}
+          className="w-8 h-8 rounded-lg object-cover bg-white shrink-0 shadow-sm"
+        />
         <div className="min-w-0 overflow-hidden">
           <h1 className="font-black text-xs text-white tracking-wide truncate uppercase leading-tight">
             {shopSettings.shopName}

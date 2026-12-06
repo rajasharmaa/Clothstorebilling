@@ -76,11 +76,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, shopN
     <aside className="w-64 bg-slate-900 text-slate-200 flex flex-col h-screen shrink-0 border-r border-slate-800 select-none">
       {/* Brand Header */}
       <div className="p-4 border-b border-slate-800 flex items-center space-x-3 bg-slate-950/40">
-        <div className="w-10 h-10 rounded-lg bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20 font-bold text-xl tracking-wider">
-          TC
+        <div className="w-9 h-9 rounded-lg overflow-hidden bg-white shrink-0 border border-slate-700/60 flex items-center justify-center">
+          <img
+            src="./logo.jpg"
+            alt={shopName}
+            className="w-full h-full object-cover object-top scale-125"
+          />
         </div>
         <div className="overflow-hidden">
-          <h1 className="font-bold text-white text-base leading-tight truncate tracking-wide">
+          <h1 className="font-bold text-white text-sm leading-tight truncate tracking-wide">
             {shopName}
           </h1>
           <p className="text-[11px] text-blue-400 font-medium tracking-tight">
@@ -100,10 +104,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, shopN
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id as ActiveTab)}
-                className={`w-full flex items-center justify-between px-3.5 py-3 rounded-lg font-semibold text-sm transition-all duration-150 ${
-                  isActive
-                    ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/30'
-                    : 'bg-blue-950/60 text-blue-300 hover:bg-blue-900/60 border border-blue-800/50'
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg font-semibold text-sm transition-colors bg-blue-600 hover:bg-blue-500 text-white ${
+                  isActive ? 'ring-2 ring-blue-300/60' : ''
                 }`}
               >
                 <div className="flex items-center space-x-3">
@@ -140,11 +142,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeTab, setActiveTab, shopN
 
       {/* Footer Info */}
       <div className="p-3 border-t border-slate-800 bg-slate-950/40 text-[11px] text-slate-400 flex items-center justify-between">
-        <span className="flex items-center space-x-1.5">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span>Non-GST Retail Memo</span>
-        </span>
-        <span className="text-slate-500 font-mono">v2.0</span>
+        <span>Non-GST Retail Memo</span>
+        <span className="text-slate-500 font-mono">v1.0</span>
       </div>
     </aside>
   );

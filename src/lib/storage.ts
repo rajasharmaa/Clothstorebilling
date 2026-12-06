@@ -876,6 +876,7 @@ export const StorageService = {
     // Increment bill sequence
     settings.nextBillSequence = (settings.nextBillSequence || 1001) + 1;
     this.saveSettings(settings);
+    this.autoSaveLocalBackup();
 
     return { success: true, sale: fullSale };
   },
@@ -1181,6 +1182,65 @@ export const StorageService = {
     this.saveStockLedger([...ledgerEntries, ...ledger]);
 
     return { success: true };
+  },
+
+  settleSaleDue(saleId: string): boolean {
+    const sales = this.getSales();
+    const sale = sales.find((s) => s.id === saleId);
+    if (!sale || sale.balanceDue <= 0) return false;
+    const paidDue = sale.balanceDue;
+    sale.amountReceived = sale.finalPayable;
+    sale.balanceDue = 0;
+    this.saveSales(sales);
+
+    if (sale.customerId || sale.customerMobile) {
+      const customers = this.getCustomers();
+      const cust = customers.find(
+        (c) => (sale.customerId && c.id === sale.customerId) || (sale.customerMobile && c.mobile === sale.customerMobile)
+      );
+      if (cust) {
+        cust.outstandingDue = Math.max(0, (cust.outstandingDue || 0) - paidDue);
+        this.saveCustomers(customers);
+      }
+    }
+    return true;
+  },
+
+  settleCustomerDue(customerId: string): boolean {
+    const customers = this.getCustomers();
+    const cust = customers.find((c) => c.id === customerId);
+    if (!cust || cust.outstandingDue <= 0) return false;
+    cust.outstandingDue = 0;
+    this.saveCustomers(customers);
+
+    const sales = this.getSales();
+    let changed = false;
+    sales.forEach((s) => {
+      if (s.balanceDue > 0 && (s.customerId === cust.id || s.customerMobile === cust.mobile)) {
+        s.amountReceived = s.finalPayable;
+        s.balanceDue = 0;
+        changed = true;
+      }
+    });
+    if (changed) this.saveSales(sales);
+    return true;
+  },
+
+  autoSaveLocalBackup(): void {
+    try {
+      const json = this.exportBackup();
+      const win = window as unknown as {
+        AndroidPrint?: { saveAutoBackup?: (data: string) => boolean };
+        electronAPI?: { saveAutoBackup?: (data: string) => Promise<boolean> };
+      };
+      if (win.AndroidPrint?.saveAutoBackup) {
+        win.AndroidPrint.saveAutoBackup(json);
+      } else if (win.electronAPI?.saveAutoBackup) {
+        win.electronAPI.saveAutoBackup(json).catch(() => {});
+      }
+    } catch {
+      // Non-blocking background backup
+    }
   },
 
   /**

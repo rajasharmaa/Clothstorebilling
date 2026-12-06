@@ -167,12 +167,13 @@ export function generateThermalReceiptHTML(
       color: #000;
       word-break: break-word;
       overflow-wrap: break-word;
-      overflow: hidden;
+      overflow-x: hidden;
+      overflow-y: auto;
     }
     .thermal-58mm {
       width: 100%;
       box-sizing: border-box;
-      overflow: hidden;
+      overflow-x: hidden;
       font-size: 10px;
       line-height: 1.3;
     }
@@ -512,7 +513,7 @@ export function generateA4ReceiptHTML(sale: Sale, settings: ShopSettings): strin
 </head>
 <body>
   <div style="text-align: center; border-bottom: 2px solid #1d4ed8; padding-bottom: 12px; margin-bottom: 12px;">
-    ${settings.logoUrl ? `<img src="${settings.logoUrl}" alt="Logo" style="height: 48px; margin: 0 auto 6px; display: block; object-fit: contain;" />` : ''}
+    <img src="${settings.logoUrl || './logo.jpg'}" alt="Logo" style="height: 52px; margin: 0 auto 6px; display: block; object-fit: contain;" />
     <div style="font-size: 22px; font-weight: 800; color: #0f172a; letter-spacing: 0.5px;">${settings.shopName.toUpperCase()}</div>
     <div style="font-size: 12px; font-weight: 700; color: #1d4ed8; margin-top: 2px;">${settings.tagline.toUpperCase()}</div>
     <div style="font-size: 12px; color: #475569; margin-top: 3px;">${settings.address}</div>

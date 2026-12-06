@@ -1232,6 +1232,28 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
               />
             </div>
 
+            {matchedCustomer && matchedCustomer.outstandingDue > 0 && (
+              <div className="px-3 py-1.5 bg-rose-50 border-b border-rose-200 flex items-center justify-between text-xs shrink-0">
+                <span className="font-bold text-rose-800">
+                  Old Udhaar Due: ₹{matchedCustomer.outstandingDue.toFixed(0)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (confirm(`Collect ₹${matchedCustomer.outstandingDue.toFixed(0)} pending Udhaar from ${matchedCustomer.name}?`)) {
+                      StorageService.settleCustomerDue(matchedCustomer.id);
+                      reloadData();
+                      setMatchedCustomer({ ...matchedCustomer, outstandingDue: 0 });
+                      toast.success('Old Udhaar marked Paid!');
+                    }
+                  }}
+                  className="px-2.5 py-1 bg-rose-600 text-white font-bold rounded-lg text-[11px]"
+                >
+                  Collect Due
+                </button>
+              </div>
+            )}
+
             {/* Cart Items List */}
             <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
               {cart.map((item) => (

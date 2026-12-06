@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.print.PrintAttributes;
@@ -206,6 +207,27 @@ public class MainActivity extends BridgeActivity {
                 }
 
                 activity.startActivity(Intent.createChooser(intent, "Share Bill PDF"));
+                return true;
+            } catch (Exception e) {
+                e.printStackTrace();
+                return false;
+            }
+        }
+
+        /**
+         * Save silent auto-backup JSON to app's Documents folder
+         */
+        @JavascriptInterface
+        public boolean saveAutoBackup(final String jsonContent) {
+            try {
+                File dir = activity.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
+                if (dir == null) dir = activity.getFilesDir();
+                if (!dir.exists()) dir.mkdirs();
+                File out = new File(dir, "tara_pos_autobackup.json");
+                try (FileOutputStream fos = new FileOutputStream(out)) {
+                    fos.write(jsonContent.getBytes("UTF-8"));
+                    fos.flush();
+                }
                 return true;
             } catch (Exception e) {
                 e.printStackTrace();

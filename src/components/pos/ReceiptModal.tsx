@@ -230,16 +230,24 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
         {/* Live Receipt Preview */}
         <div className="flex-1 overflow-y-auto p-4 bg-slate-200 flex justify-center items-start">
           <iframe
+            key={`${sale.billNumber}-${printFormat}`}
             srcDoc={
               printFormat === 'A4'
                 ? generateA4ReceiptHTML(sale, settings)
                 : generateThermalReceiptHTML(sale, settings, printFormat)
             }
+            onLoad={(e) => {
+              const h = e.currentTarget.contentDocument?.body?.scrollHeight;
+              if (h && h > 200) {
+                e.currentTarget.style.height = `${h + 24}px`;
+              }
+            }}
             title="Receipt Preview"
-            className="bg-white shadow-2xl rounded-xl border border-slate-300 transition-all"
+            className="bg-white shadow-2xl rounded-xl border border-slate-300 transition-all shrink-0"
             style={{
               width: printFormat === '58mm' ? '300px' : printFormat === '80mm' ? '380px' : '620px',
-              height: '520px',
+              minHeight: '520px',
+              height: '680px',
             }}
           />
         </div>

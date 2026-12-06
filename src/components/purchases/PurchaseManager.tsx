@@ -8,6 +8,8 @@ import {
   User,
   ShopSettings,
   PaymentMode,
+  CLOTHING_CATEGORIES,
+  ClothingCategory,
 } from '../../types';
 import { StorageService } from '../../lib/storage';
 import {
@@ -307,7 +309,56 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({ currentUser, s
 
                 {/* Add Item Builder */}
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-                  <div className="font-bold text-slate-800 text-sm">Add Items to Inward Bill</div>
+                  <div className="flex items-center justify-between">
+                    <div className="font-bold text-slate-800 text-sm">Add Items to Inward Bill</div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const name = prompt('New Product Name (e.g. Cotton Kurti):');
+                        if (!name?.trim()) return;
+                        const rateStr = prompt('Selling Price (₹):', '799');
+                        const selling = Math.max(0, parseFloat(rateStr || '0') || 0);
+                        const cat = CLOTHING_CATEGORIES[0];
+                        const now = new Date().toISOString();
+                        const vid = `var_${Date.now()}`;
+                        const prod: Product = {
+                          id: `prod_${Date.now()}`,
+                          name: name.trim(),
+                          code: `NEW-${Date.now().toString().slice(-4)}`,
+                          category: cat as ClothingCategory,
+                          brand: shopSettings.shopName || 'Tara',
+                          variants: [
+                            {
+                              id: vid,
+                              sku: `NEW-${Date.now().toString().slice(-4)}`,
+                              barcode: '',
+                              size: 'Free',
+                              color: 'Mix',
+                              purchasePrice: Math.round(selling * 0.6),
+                              sellingPrice: selling,
+                              mrp: selling,
+                              stock: 0,
+                              minStockAlert: 3,
+                            },
+                          ],
+                          active: true,
+                          createdAt: now,
+                          updatedAt: now,
+                        };
+                        StorageService.saveProduct(prod);
+                        setProducts(StorageService.getProducts());
+                        setSelectedProductId(prod.id);
+                        setSelectedVariantId(vid);
+                        setItemRate(prod.variants[0].purchasePrice);
+                        setItemMrp(selling);
+                        setItemSellingRate(selling);
+                        toast.success(`Created "${prod.name}"!`);
+                      }}
+                      className="text-xs font-bold text-blue-600 hover:text-blue-800"
+                    >
+                      + New Product
+                    </button>
+                  </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
