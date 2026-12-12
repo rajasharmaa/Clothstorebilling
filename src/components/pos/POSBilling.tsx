@@ -197,7 +197,7 @@ export const POSBilling: React.FC<POSBillingProps> = ({ currentUser, shopSetting
         category: row.category,
         size: 'Free',
         color: 'Standard',
-        sku: 'CUSTOM',
+        sku: '',
         barcode: '',
         mrp: row.price,
         rate: row.price,

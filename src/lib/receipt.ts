@@ -92,7 +92,8 @@ export function generateThermalReceiptHTML(
   const itemsHtml = sale.items
     .map((item, idx) => {
       const itemNet = item.finalAmount.toFixed(2);
-      const skuPrefix = item.sku ? `${item.sku} - ` : '';
+      const skuPrefix =
+        item.sku && item.sku.toUpperCase() !== 'CUSTOM' ? `${item.sku} - ` : '';
       const sizeStr = item.size ? ` (${item.size})` : '';
       const colorStr = item.color || 'Mix';
       const itemBase = item.rate * item.quantity;

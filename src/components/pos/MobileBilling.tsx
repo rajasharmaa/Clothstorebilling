@@ -472,7 +472,7 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
         category: row.category,
         size: 'Free',
         color: 'Standard',
-        sku: 'CUSTOM',
+        sku: '',
         barcode: '',
         mrp: row.price,
         rate: row.price,
