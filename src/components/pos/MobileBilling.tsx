@@ -95,10 +95,9 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
 
   // Quick Custom Item Sheet
   const [isCustomItemSheetOpen, setIsCustomItemSheetOpen] = useState(false);
-  const [customItemName, setCustomItemName] = useState('');
-  const [customItemPrice, setCustomItemPrice] = useState<number>(500);
-  const [customItemQty, setCustomItemQty] = useState<number>(1);
-  const [customItemDiscount, setCustomItemDiscount] = useState<number>(0);
+  const [customRows, setCustomRows] = useState<
+    Array<{ category: ClothingCategory; name: string; price: number; qty: number; discount: number }>
+  >([{ category: 'Jeans', name: '', price: 500, qty: 1, discount: 0 }]);
 
   // Cart Sheet & Payment Sheet
   const [isCartSheetOpen, setIsCartSheetOpen] = useState(false);
@@ -446,54 +445,52 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
     setSheetSelectedVariant(null);
   };
 
-  // Add Custom Item (Uninventoried item)
+  // Add Custom Item (Uninventoried item - supports multiple rows)
   const handleAddCustomItem = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customItemName.trim()) {
-      toast.error('Item name likhein (e.g. Rain Coat)');
-      return;
-    }
-    if (customItemPrice <= 0) {
-      toast.error('Valid price daalein');
+    const validRows = customRows.filter((r) => (r.name.trim() || r.category) && r.price > 0);
+    if (validRows.length === 0) {
+      toast.error('Kam se kam 1 valid item aur rate daalein');
       return;
     }
 
-    const lineBase = round2(customItemPrice * customItemQty);
-    const discRes = calculateDiscount({
-      baseAmount: lineBase,
-      enteredType: 'PERCENT',
-      value: customItemDiscount,
-      maxPercentAllowed: maxAllowedPercent,
+    const baseTs = Date.now();
+    const newItems: CartItem[] = validRows.map((row, idx) => {
+      const itemName = row.name.trim() || row.category;
+      const lineBase = round2(row.price * row.qty);
+      const discRes = calculateDiscount({
+        baseAmount: lineBase,
+        enteredType: 'PERCENT',
+        value: row.discount,
+        maxPercentAllowed: maxAllowedPercent,
+      });
+
+      return {
+        variantId: `custom_${baseTs}_${idx}`,
+        productId: `custom_prod_${baseTs}_${idx}`,
+        productName: itemName,
+        category: row.category,
+        size: 'Free',
+        color: 'Standard',
+        sku: 'CUSTOM',
+        barcode: '',
+        mrp: row.price,
+        rate: row.price,
+        purchasePrice: 0,
+        quantity: row.qty,
+        discountType: 'PERCENT',
+        discountPercent: discRes.percent,
+        discountAmount: discRes.amount,
+        finalPrice: discRes.finalAmount,
+        availableStock: 999,
+        isCustom: true,
+      };
     });
 
-    const customCartItem: CartItem = {
-      variantId: 'custom_' + Date.now(),
-      productId: 'custom_prod_' + Date.now(),
-      productName: customItemName.trim(),
-      category: 'Other',
-      size: 'Free',
-      color: 'Standard',
-      sku: 'CUSTOM',
-      barcode: '',
-      mrp: customItemPrice,
-      rate: customItemPrice,
-      purchasePrice: 0,
-      quantity: customItemQty,
-      discountType: 'PERCENT',
-      discountPercent: discRes.percent,
-      discountAmount: discRes.amount,
-      finalPrice: discRes.finalAmount,
-      availableStock: 999,
-      isCustom: true,
-    };
-
-    setCart((prev) => [customCartItem, ...prev]);
-    toast.success(`Custom Item jod diya: ${customItemName}`);
+    setCart((prev) => [...newItems.reverse(), ...prev]);
+    toast.success(`${newItems.length} Custom Item jod diya!`);
     setIsCustomItemSheetOpen(false);
-    setCustomItemName('');
-    setCustomItemPrice(500);
-    setCustomItemQty(1);
-    setCustomItemDiscount(0);
+    setCustomRows([{ category: 'Jeans', name: '', price: 500, qty: 1, discount: 0 }]);
   };
 
   // Update item quantity in cart
@@ -1108,72 +1105,131 @@ export const MobileBilling: React.FC<MobileBillingProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleAddCustomItem} className="p-4 space-y-3.5 text-xs overflow-y-auto">
-              <div>
-                <label className="block font-bold text-slate-700 uppercase mb-1">
-                  Item Ka Naam *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Rain Coat ya Men's Belt"
-                  value={customItemName}
-                  onChange={(e) => setCustomItemName(e.target.value)}
-                  className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl font-medium focus:ring-2 focus:ring-blue-500"
-                  autoFocus
-                />
+            <form onSubmit={handleAddCustomItem} className="p-4 space-y-3 text-xs overflow-y-auto">
+              <div className="space-y-2.5 max-h-[50vh] overflow-y-auto pr-1">
+                {customRows.map((row, idx) => (
+                  <div key={idx} className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={row.category}
+                        onChange={(e) => {
+                          const cat = e.target.value as ClothingCategory;
+                          const next = [...customRows];
+                          const prevCat = next[idx].category;
+                          next[idx].category = cat;
+                          if (!next[idx].name.trim() || next[idx].name === prevCat) {
+                            next[idx].name = cat;
+                          }
+                          setCustomRows(next);
+                        }}
+                        className="w-32 px-2 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-white text-slate-800"
+                      >
+                        {CLOTHING_CATEGORIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+
+                      <input
+                        type="text"
+                        placeholder="Item Ka Naam"
+                        value={row.name}
+                        onChange={(e) => {
+                          const next = [...customRows];
+                          next[idx].name = e.target.value;
+                          setCustomRows(next);
+                        }}
+                        className="flex-1 px-2.5 py-2 text-xs border border-slate-300 rounded-xl font-medium bg-white"
+                      />
+
+                      {customRows.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setCustomRows(customRows.filter((_, i) => i !== idx))}
+                          className="p-1.5 text-rose-500 hover:text-rose-700"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block font-bold text-slate-600 text-[10px] uppercase mb-0.5">
+                          Rate (₹) *
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          step="any"
+                          required
+                          value={row.price || ''}
+                          onChange={(e) => {
+                            const next = [...customRows];
+                            next[idx].price = parseFloat(e.target.value) || 0;
+                            setCustomRows(next);
+                          }}
+                          className="w-full px-2.5 py-2 text-sm font-bold font-mono border border-slate-300 rounded-xl bg-white text-blue-700"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-600 text-[10px] uppercase mb-0.5">Qty</label>
+                        <input
+                          type="number"
+                          min="1"
+                          required
+                          value={row.qty}
+                          onChange={(e) => {
+                            const next = [...customRows];
+                            next[idx].qty = parseInt(e.target.value) || 1;
+                            setCustomRows(next);
+                          }}
+                          className="w-full px-2.5 py-2 text-sm font-bold font-mono border border-slate-300 rounded-xl bg-white text-center"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-600 text-[10px] uppercase mb-0.5">Disc (%)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="any"
+                          value={row.discount || ''}
+                          placeholder="0"
+                          onChange={(e) => {
+                            const next = [...customRows];
+                            next[idx].discount = parseFloat(e.target.value) || 0;
+                            setCustomRows(next);
+                          }}
+                          className="w-full px-2.5 py-2 text-sm font-bold font-mono border border-slate-300 rounded-xl bg-white text-emerald-700"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 uppercase mb-1">
-                    Selling Rate (₹) *
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="any"
-                    required
-                    value={customItemPrice || ''}
-                    onChange={(e) => setCustomItemPrice(parseFloat(e.target.value) || 0)}
-                    className="w-full px-3 py-2.5 text-base font-bold font-mono border border-slate-300 rounded-xl text-blue-700"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 uppercase mb-1">Quantity</label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={customItemQty}
-                    onChange={(e) => setCustomItemQty(parseInt(e.target.value) || 1)}
-                    className="w-full px-3 py-2.5 text-base font-bold font-mono border border-slate-300 rounded-xl text-center"
-                  />
-                </div>
-              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setCustomRows([
+                    ...customRows,
+                    { category: 'Jeans', name: '', price: 500, qty: 1, discount: 0 },
+                  ])
+                }
+                className="w-full py-2.5 border border-dashed border-blue-400 text-blue-700 bg-blue-50/50 font-bold text-xs rounded-xl flex items-center justify-center space-x-1"
+              >
+                <Plus className="w-4 h-4" />
+                <span>+ Aur Item Jodein</span>
+              </button>
 
-              <div>
-                <label className="block font-bold text-slate-700 uppercase mb-1">
-                  Discount (%)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="any"
-                  value={customItemDiscount || ''}
-                  onChange={(e) => setCustomItemDiscount(parseFloat(e.target.value) || 0)}
-                  placeholder="0"
-                  className="w-full px-3 py-2.5 text-base font-bold font-mono border border-slate-300 rounded-xl text-emerald-700"
-                />
-              </div>
-
-              <div className="pt-2">
+              <div className="pt-1">
                 <button
                   type="submit"
                   className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 active:scale-98 text-white font-black text-sm rounded-2xl shadow-xl shadow-blue-500/30"
                 >
-                  ADD TO BILL
+                  ADD {customRows.length > 1 ? `ALL (${customRows.length}) ` : ''}TO BILL
                 </button>
               </div>
             </form>

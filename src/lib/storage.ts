@@ -793,7 +793,7 @@ export const StorageService = {
     // 1. Validate stock
     if (!settings.allowNegativeStock) {
       for (const item of saleData.items) {
-        if (item.isCustom) continue; // Custom uninventoried items skip stock validation
+        if (item.isCustom || item.sku === 'CUSTOM' || item.variantId.startsWith('custom_')) continue; // Custom uninventoried items skip stock validation
         let foundVariant = false;
         for (const p of products) {
           const v = p.variants.find((variant) => variant.id === item.variantId);

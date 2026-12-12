@@ -8,6 +8,9 @@ export type ClothingCategory =
   | 'Upper'
   | 'Rain Coat'
   | 'Jacket'
+  | 'Underwear'
+  | 'Baniyan'
+  | 'Capri'
   | 'Other';
 
 export const CLOTHING_CATEGORIES: ClothingCategory[] = [
@@ -20,6 +23,9 @@ export const CLOTHING_CATEGORIES: ClothingCategory[] = [
   'Upper',
   'Rain Coat',
   'Jacket',
+  'Underwear',
+  'Baniyan',
+  'Capri',
   'Other',
 ];
 
